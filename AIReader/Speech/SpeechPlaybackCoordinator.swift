@@ -44,7 +44,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var segments: [SpeechSegment] = []
     @ObservationIgnored private var session = UUID()
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var prefetch: Task<URL, Error>?
+    @ObservationIgnored private var prefetchQueue = PrefetchRingBuffer(capacity: 2)
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var completion: CheckedContinuation<Void, Error>?
     @ObservationIgnored private var wantsPlayback = true
@@ -94,7 +94,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     func pause() {
         guard isActive else { return }
         wantsPlayback = false; player?.pause(); state = .paused
-        prefetch?.cancel(); prefetch = nil
+        clearPrefetchQueue()
         updateNowPlaying()
         endBackgroundTask()
     }
@@ -114,6 +114,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
             do {
                 try await self.audioSession.activate()
                 guard self.session == token, self.wantsPlayback, !Task.isCancelled else { return }
+                self.fillPrefetchQueue(after: self.segmentIndex, session: token, voice: self.voice, rate: self.rate)
                 if let player = self.player {
                     guard player.play() else { self.fail(SpeechError.invalidAudio); return }
                     self.highlightedSegmentIndex = self.segmentIndex
@@ -186,18 +187,14 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
                     if enteredParagraph, let id = self.documentID { self.onParagraph?(id, segment.paragraphIndex) }
                     if self.wantsPlayback { self.state = .preparing; self.beginBackgroundTask() }
                     let url: URL
-                    if let pending = self.prefetch {
-                        self.prefetch = nil
+                    if let pending = self.takePrefetchedAudio(for: position) {
                         url = try await pending.value
                     } else {
                         url = try await self.service.synthesize(text: segment.text, language: "ja-JP", voice: currentVoice, rate: currentRate)
                     }
                     try Task.checkCancellation()
                     guard self.session == token else { return }
-                    if position + 1 < self.segments.count && self.wantsPlayback {
-                        let next = self.segments[position + 1].text
-                        self.prefetch = Task { try await self.service.synthesize(text: next, language: "ja-JP", voice: currentVoice, rate: currentRate) }
-                    }
+                    self.fillPrefetchQueue(after: position, session: token, voice: currentVoice, rate: currentRate)
                     try await self.play(url, session: token, position: position)
                     guard self.session == token else { return }
                     self.player = nil
@@ -239,7 +236,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         session = UUID()
         activationTask?.cancel(); activationTask = nil
         task?.cancel(); task = nil
-        prefetch?.cancel(); prefetch = nil
+        clearPrefetchQueue()
         service.invalidate()
         player?.stop(); player?.delegate = nil; player = nil
         finishAudio(.failure(CancellationError()))
@@ -319,10 +316,86 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         observations.append(notifications.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.prefetch?.cancel(); self.prefetch = nil
+                self.clearPrefetchQueue()
                 self.service.releaseResources()
             }
         })
+    }
+
+    private struct PrefetchedAudio {
+        let position: Int
+        let task: Task<URL, Error>
+    }
+
+    private struct PrefetchRingBuffer {
+        private var storage: [PrefetchedAudio?]
+        private var head = 0
+        private(set) var count = 0
+        var capacity: Int { storage.count }
+        var isEmpty: Bool { count == 0 }
+        var first: PrefetchedAudio? { isEmpty ? nil : storage[head] }
+        var last: PrefetchedAudio? { isEmpty ? nil : storage[(head + count - 1) % capacity] }
+        var elements: [PrefetchedAudio] {
+            (0..<count).compactMap { storage[(head + $0) % capacity] }
+        }
+
+        init(capacity: Int) {
+            storage = Array(repeating: nil, count: max(1, capacity))
+        }
+
+        mutating func append(_ audio: PrefetchedAudio) {
+            guard count < capacity else { return }
+            storage[(head + count) % capacity] = audio
+            count += 1
+        }
+
+        mutating func popFirst() -> PrefetchedAudio? {
+            guard count > 0 else { return nil }
+            let audio = storage[head]
+            storage[head] = nil
+            head = (head + 1) % capacity
+            count -= 1
+            return audio
+        }
+
+        mutating func removeAll() -> [PrefetchedAudio] {
+            let pending = elements
+            storage = Array(repeating: nil, count: capacity)
+            head = 0
+            count = 0
+            return pending
+        }
+    }
+
+    private func fillPrefetchQueue(after position: Int, session token: UUID, voice: SpeechVoice, rate: Double) {
+        guard wantsPlayback, self.session == token else { return }
+        var positions = Set(prefetchQueue.elements.map(\.position))
+        var predecessor = prefetchQueue.last?.task
+        var next = position + 1
+        while prefetchQueue.count < prefetchQueue.capacity && next < segments.count {
+            if !positions.contains(next) {
+                let text = segments[next].text
+                let previousTask = predecessor
+                let task = Task { [service] in
+                    if let previousTask { _ = try await previousTask.value }
+                    try Task.checkCancellation()
+                    return try await service.synthesize(text: text, language: "ja-JP", voice: voice, rate: rate)
+                }
+                prefetchQueue.append(PrefetchedAudio(position: next, task: task))
+                positions.insert(next)
+                predecessor = task
+            }
+            next += 1
+        }
+    }
+
+    private func takePrefetchedAudio(for position: Int) -> Task<URL, Error>? {
+        guard prefetchQueue.first?.position == position else { return nil }
+        return prefetchQueue.popFirst()?.task
+    }
+
+    private func clearPrefetchQueue() {
+        for item in prefetchQueue.removeAll() { item.task.cancel() }
     }
 
     deinit {

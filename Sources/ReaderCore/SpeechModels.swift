@@ -55,7 +55,7 @@ public struct SpeechSegment: Equatable, Sendable, Identifiable {
 }
 
 public enum JapaneseSpeechSegmenter {
-    public static func segments(paragraphs: [String], maximumCharacters: Int = 60) -> [SpeechSegment] {
+    public static func segments(paragraphs: [String], maximumCharacters: Int = 90) -> [SpeechSegment] {
         let limit = max(8, maximumCharacters)
         let terminals: Set<Character> = ["。", "！", "？", "!", "?", "\n"]
         let closers: Set<Character> = ["」", "』", "）", ")", "】", "”", "\"", "’"]

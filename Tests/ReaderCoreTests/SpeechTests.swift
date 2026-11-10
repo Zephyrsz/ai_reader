@@ -35,6 +35,13 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(segments.map { $0.text.count }, [50, 50, 37])
     }
 
+    func testDefaultSegmentationAllowsNinetyCharactersBeforeBreakingLongText() {
+        let text = String(repeating: "あ", count: 190)
+        let segments = JapaneseSpeechSegmenter.segments(paragraphs: [text])
+        XCTAssertEqual(segments.map { $0.text.count }, [90, 90, 10])
+        XCTAssertEqual(segments.map(\.text).joined(), text)
+    }
+
     func testOldPreferencesDecodeAndNewVoicePersists() throws {
         let old = Data(#"{"appearance":"dark","fontSize":22,"lineSpacing":8,"defaultRate":1.25,"followSpeech":true}"#.utf8)
         var prefs = try JSONDecoder().decode(ReaderPreferences.self, from: old)

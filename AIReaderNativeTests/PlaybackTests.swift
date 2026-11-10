@@ -49,6 +49,20 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(coordinator.state, .idle)
     }
 
+    func testPlaybackPrefetchesTwoSegmentsAndConsumesThemInOrder() async throws {
+        let (coordinator, runtime, root) = makeCoordinator()
+        defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
+        coordinator.start(document: ReaderDocument(title: "Test", text: "第一句。第二句。第三句。第四句。"), paragraph: 0, voice: .metan, rate: 1)
+        try await waitUntil { runtime.started }
+        runtime.proceed.signal()
+        try await waitUntil { runtime.requests.count >= 3 && coordinator.state == .playing }
+        XCTAssertEqual(runtime.requests.prefix(3).map(\.text), ["第一句。", "第二句。", "第三句。"])
+        XCTAssertEqual(coordinator.segmentIndex, 0)
+        try await waitUntil { coordinator.segmentIndex == 1 && coordinator.state == .playing }
+        XCTAssertEqual(coordinator.highlightedSentence?.sentenceRange, 4..<8)
+        XCTAssertEqual(runtime.requests.prefix(4).map(\.text), ["第一句。", "第二句。", "第三句。", "第四句。"])
+    }
+
     func testRevisionAndDeletionDiscardInFlightAudio() async throws {
         for delete in [false, true] {
             let (coordinator, runtime, root) = makeCoordinator()
@@ -102,6 +116,30 @@ final class PlaybackTests: XCTestCase {
         coordinator.start(document: ReaderDocument(title: "Test", text: "Hello", language: "en-US"), paragraph: 0, voice: .metan, rate: 1)
         XCTAssertEqual(coordinator.state, .failed)
         XCTAssertFalse(runtime.started)
+    }
+
+    func testPDFPlaybackStartsOnSelectedPageAndMapsAcrossBlankPages() async throws {
+        let (coordinator, runtime, root) = makeCoordinator()
+        defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
+        let pages = ["前のページ。", "", "選んだページ。", "次のページ。"]
+        var document = ReaderDocument(title: "PDF", text: "[第1页]\n前のページ。\n\n[第3页]\n選んだページ。\n\n[第4页]\n次のページ。", kind: .pdf)
+        document.pageTexts = pages
+        let index = PDFTextIndex(pageTexts: pages)
+        var reportedPages: [Int] = []
+        coordinator.onParagraph = { _, paragraph in
+            if let page = index.page(forParagraph: paragraph) { reportedPages.append(page) }
+        }
+        coordinator.start(document: document, paragraph: try XCTUnwrap(index.firstBodyParagraph(on: 1)), voice: .metan, rate: 1)
+        try await waitUntil { runtime.started }
+        XCTAssertEqual(runtime.requests.first?.text, "選んだページ。")
+        XCTAssertEqual(coordinator.paragraphIndex, 3)
+        coordinator.pause()
+        runtime.proceed.signal()
+        coordinator.skip(1)
+        try await waitUntil { coordinator.paragraphIndex == 4 }
+        XCTAssertEqual(index.page(forParagraph: coordinator.paragraphIndex), 3)
+        XCTAssertEqual(reportedPages.first, 2)
+        XCTAssertEqual(reportedPages.last, 3)
     }
 
     private func makeCoordinator() -> (SpeechPlaybackCoordinator, ControlledRuntime, URL) {
