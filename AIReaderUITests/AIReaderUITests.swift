@@ -87,7 +87,7 @@ final class AIReaderUITests: XCTestCase {
         let document = app.buttons.containing(.staticText, identifier: "京都の朝").firstMatch
         XCTAssertTrue(document.waitForExistence(timeout: 5))
         document.tap()
-        XCTAssertTrue(app.staticTexts["京都の朝は静かです。"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["京都の朝は静かです。"].waitForExistence(timeout: 5))
         let play = app.buttons["reader.play"]
         XCTAssertTrue(play.exists)
         XCTAssertTrue(play.isEnabled)
@@ -107,7 +107,7 @@ final class AIReaderUITests: XCTestCase {
         title.tap()
         title.typeText("・改訂")
         app.buttons["saveText"].tap()
-        XCTAssertTrue(app.staticTexts["京都の朝は静かです。"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["京都の朝は静かです。"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         app.tabBars.buttons["文件库"].tap()
@@ -199,7 +199,7 @@ final class AIReaderUITests: XCTestCase {
         XCTAssertTrue(app.textFields["页"].waitForExistence(timeout: 5))
         attach("PDF 原文阅读")
         app.segmentedControls.buttons["文本"].tap()
-        XCTAssertTrue(app.staticTexts["reader.text"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["reader.play"].isEnabled)
         attach("PDF 文本阅读")
     }

@@ -136,7 +136,7 @@ final class PlaybackTests: XCTestCase {
         coordinator.pause()
         runtime.proceed.signal()
         coordinator.skip(1)
-        try await waitUntil { coordinator.paragraphIndex == 4 }
+        try await waitUntil { coordinator.paragraphIndex == 5 }
         XCTAssertEqual(index.page(forParagraph: coordinator.paragraphIndex), 3)
         XCTAssertEqual(reportedPages.first, 2)
         XCTAssertEqual(reportedPages.last, 3)

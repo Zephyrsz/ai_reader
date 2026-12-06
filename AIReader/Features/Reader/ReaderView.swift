@@ -39,6 +39,7 @@ struct ReaderView: View {
     @State private var textIndex = PDFTextIndex(pageTexts: [])
     @State private var textParagraphs: [String] = []
     @State private var currentParagraph = 0
+    @State private var locateSpeechRequest = 0
 
     private var document: ReaderDocument? { store.document(documentID) }
     private var isPDF: Bool { document?.kind == .pdf }
@@ -53,9 +54,9 @@ struct ReaderView: View {
                     if !hasLoaded { ProgressView("打开资料…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else if isPDF { pdfContent(document) }
                     else { textContent(document) }
-                    ReaderPlaybackBar(document: document, startingParagraph: isPDF ? textIndex.readingParagraph(on: pdfPage, preferred: currentParagraph) : currentParagraph)
+                    ReaderPlaybackBar(document: document, startingParagraph: isPDF ? textIndex.readingParagraph(on: pdfPage, preferred: currentParagraph) : currentParagraph, locateReading: locateReading)
                         .disabled(!hasLoaded)
-                    if isPDF { PDFSpeechPageFollower(documentID: document.id, index: textIndex, page: $pdfPage) }
+                    if isPDF { PDFSpeechPageFollower(document: document, index: textIndex, page: $pdfPage, pdfView: pdfView, locateRequest: locateSpeechRequest) }
                 }
                 .background(AppTheme.background.ignoresSafeArea())
                 .toolbar(.hidden, for: .tabBar)
@@ -211,6 +212,17 @@ struct ReaderView: View {
             }
             matchCount = count
             searching = false
+        }
+    }
+
+    private func locateReading(_ sentence: SpeechSegment) {
+        currentParagraph = sentence.paragraphIndex
+        if isPDF, let page = textIndex.page(forParagraph: sentence.paragraphIndex) {
+            pdfPage = page
+            mode = .original
+            locateSpeechRequest += 1
+        } else {
+            targetParagraph = sentence.paragraphIndex
         }
     }
 

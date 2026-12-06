@@ -31,8 +31,8 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         switch state {
         case .idle: return "日语 · 离线朗读"
         case .preparing: return "正在准备语音…"
-        case .playing: return "正在朗读 · 第 \(segmentIndex + 1) / \(segmentCount) 句"
-        case .paused: return "已暂停 · 第 \(segmentIndex + 1) / \(segmentCount) 句"
+        case .playing: return "正在朗读"
+        case .paused: return "已暂停"
         case .completed: return "朗读完成"
         case .failed: return errorMessage ?? "朗读失败，请重试"
         }
@@ -77,10 +77,10 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         self.document = document; documentID = document.id; title = document.title
         self.voice = voice; self.rate = rate
         guard document.language == "ja-JP" else { fail(SpeechError.unsupportedLanguage); return }
-        segments = JapaneseSpeechSegmenter.segments(paragraphs: document.paragraphs)
+        segments = JapaneseSpeechSegmenter.segments(document: document)
         segmentCount = segments.count
         guard !segments.isEmpty else { fail(SpeechError.invalidText); return }
-        let index = segments.firstIndex { $0.paragraphIndex >= paragraph } ?? 0
+        let index = segments.firstIndex { $0.chunkRanges.contains { $0.paragraphIndex >= paragraph } } ?? 0
         run(from: index)
     }
 
@@ -280,7 +280,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: voice.credit,
-            MPMediaItemPropertyAlbumTitle: "第 \(segmentIndex + 1) / \(segmentCount) 句",
+            MPMediaItemPropertyAlbumTitle: "日语 · 离线朗读",
             MPMediaItemPropertyPlaybackDuration: player?.duration ?? 0,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: player?.currentTime ?? 0,
             MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? 1.0 : 0.0

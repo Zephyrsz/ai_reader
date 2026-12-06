@@ -2,6 +2,40 @@ import XCTest
 @testable import ReaderCore
 
 final class SpeechTests: XCTestCase {
+    func testSoftLineBreaksDoNotSplitAContinuousJapaneseSentence() {
+        let segments = JapaneseSpeechSegmenter.segments(paragraphs: ["これは長い", "文の途中で", "改行されています。次です。"])
+        XCTAssertEqual(segments.map(\.text), ["これは長い文の途中で改行されています。", "次です。"])
+        XCTAssertEqual(segments.map(\.paragraphIndex), [0, 2])
+    }
+
+    func testSoftLineBreaksPreserveLatinWordBoundaries() {
+        let segments = JapaneseSpeechSegmenter.segments(paragraphs: ["Swift language", "を使って", "読みます。"])
+        XCTAssertEqual(segments.map(\.text), ["Swift languageを使って読みます。"])
+        let latin = JapaneseSpeechSegmenter.segments(paragraphs: ["Hello", "world!"])
+        XCTAssertEqual(latin.map(\.text), ["Hello world!"])
+    }
+
+    func testPDFReadingExcludesImportedPageHeadingsAndRetainsAllHighlightLocations() {
+        var document = ReaderDocument(title: "PDF", text: "[第1页]\n長い\n文章です。\n\n[第3页]\n次のページです。", kind: .pdf)
+        document.pageTexts = ["長い\n文章です。", "", "次のページです。"]
+        let segments = JapaneseSpeechSegmenter.segments(document: document)
+        XCTAssertEqual(segments.map(\.text), ["長い文章です。", "次のページです。"])
+        XCTAssertEqual(segments.map(\.paragraphIndex), [1, 4])
+        XCTAssertEqual(segments[0].sourceRanges.map(\.paragraphIndex), [1, 2])
+        XCTAssertEqual(segments[0].sourceRanges.map(\.range), [0..<2, 0..<5])
+        XCTAssertEqual(document.paragraphs[segments[1].paragraphIndex], "次のページです。")
+    }
+
+    func testLongReflowedSentencePreservesCharactersAndNinetyCharacterLimit() {
+        let lines = (0..<12).map { _ in String(repeating: "読", count: 20) } + ["終わり。"]
+        let segments = JapaneseSpeechSegmenter.segments(paragraphs: lines)
+        XCTAssertEqual(segments.map(\.text).joined(), lines.joined())
+        XCTAssertTrue(segments.allSatisfy { $0.text.count <= 90 })
+        XCTAssertEqual(segments[0].sourceRanges.map(\.paragraphIndex), Array(lines.indices))
+        XCTAssertEqual(segments[1].chunkRanges.first?.paragraphIndex, 4)
+        XCTAssertEqual(segments[1].chunkRanges.first?.range.lowerBound, 10)
+    }
+
     func testSentenceHighlightRangesDistinguishRepeatedTextAndKeepQuotes() {
         let segments = JapaneseSpeechSegmenter.segments(paragraphs: ["同じ文。同じ文。 「次です！」  最後。", "👨‍👩‍👧‍👦と読む。"])
         XCTAssertEqual(segments.map(\.sentenceRange), [0..<4, 4..<8, 9..<15, 17..<20, 0..<5])

@@ -13,6 +13,68 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         app.launch()
     }
 
+    func testContinuousPDFSpeechHighlightsTextAndLocatesOriginalPage() throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("Continuous-Reading-\(UUID()).pdf")
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842))
+        try renderer.writePDF(to: source) { context in
+            for number in 1...2 {
+                context.beginPage()
+                let lines = number == 1 ? ["今日は長い文章を", "途中で区切らずに", "続けて読みます。", "次の文章も自然に読みます。"] : ["これは二ページ目の文章です。"]
+                for (line, text) in lines.enumerated() {
+                    (text as NSString).draw(at: CGPoint(x: 40, y: 80 + line * 42), withAttributes: [.font: UIFont.systemFont(ofSize: 24)])
+                }
+            }
+        }
+        defer { try? FileManager.default.removeItem(at: source) }
+        app.open(source)
+        XCTAssertTrue(app.buttons["开始导入"].waitForExistence(timeout: 5))
+        app.buttons["开始导入"].tap()
+        XCTAssertTrue(app.buttons["import.confirm"].waitForExistence(timeout: 10))
+        app.buttons["import.confirm"].tap()
+        XCTAssertTrue(app.buttons["import.openImported"].waitForExistence(timeout: 10))
+        app.buttons["import.openImported"].tap()
+        let play = app.buttons["reader.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        app.segmentedControls.buttons["文本"].tap()
+        let text = app.textViews["reader.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(text.value as? String, "今日は長い文章を途中で区切らずに続けて読みます。")
+        play.tap()
+        let status = app.staticTexts["reader.speechStatus"]
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在朗读"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 90), .completed)
+        play.tap()
+        XCTAssertEqual(status.label, "已暂停")
+        XCTAssertEqual(app.buttons["reader.currentPosition"].label, "当前阅读位置")
+        for (name, showOriginal) in [("Continuous-text-selection-highlight", false), ("Continuous-PDF-selection-highlight", true)] {
+            if showOriginal { app.buttons["reader.currentPosition"].tap() }
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        XCTAssertTrue(app.segmentedControls.buttons["原文"].isSelected)
+        app.buttons["下一页"].tap()
+        XCTAssertEqual(app.textFields["页"].value as? String, "2")
+        app.buttons["reader.currentPosition"].tap()
+        XCTAssertEqual(app.textFields["页"].value as? String, "1")
+        app.buttons["reader.appearance"].tap()
+        let follow = app.switches["appearance.followSpeech"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        if !follow.isHittable { app.swipeUp() }
+        if follow.value as? String == "1" { follow.tap() }
+        app.buttons["appearance.done"].tap()
+        app.buttons["reader.currentPosition"].tap()
+        app.segmentedControls.buttons["文本"].tap()
+        app.buttons["下一页"].tap()
+        app.segmentedControls.buttons["原文"].tap()
+        XCTAssertEqual(app.textFields["页"].value as? String, "2", "A consumed locate request must not override manual navigation when following is off")
+        app.buttons["reader.currentPosition"].tap()
+        XCTAssertEqual(app.textFields["页"].value as? String, "1")
+        app.buttons["reader.stop"].tap()
+        XCTAssertFalse(app.buttons["reader.currentPosition"].exists)
+    }
+
     func testActualImportedPDFOpensFromLibrary() throws {
         app.tabBars.buttons["文件库"].tap()
         let row = app.buttons.containing(.staticText, identifier: "PDF Diagnostic Fixture").firstMatch
@@ -35,7 +97,7 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         app.buttons["第 2 页"].tap()
         XCTAssertEqual(app.textFields["页"].value as? String, "2")
         app.segmentedControls.buttons["文本"].tap()
-        XCTAssertTrue(app.staticTexts["reader.text"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 5))
         XCTAssertLessThan(app.staticTexts.count, 180, "Text mode must expose only one PDF page")
         app.buttons["reader.back"].tap()
         row.tap()
@@ -82,21 +144,21 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         XCTAssertEqual(pageField.value as? String, "2")
         app.segmentedControls.buttons["文本"].tap()
         XCTAssertTrue(app.staticTexts["第 2 / 3 页"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["PDF-PAGE-2-BODY"].exists)
+        XCTAssertTrue(app.textViews["PDF-PAGE-2-BODY"].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "PDF-page-2-text-isolation"
         attachment.lifetime = .keepAlways
         add(attachment)
-        XCTAssertFalse(app.staticTexts["PDF-PAGE-1-BODY"].exists, "Text mode labels page 2 but still builds page 1; current text content is not paginated")
-        XCTAssertFalse(app.staticTexts["PDF-PAGE-3-BODY"].exists, "Text mode must not build every PDF page at once")
+        XCTAssertFalse(app.textViews.containing(NSPredicate(format: "label CONTAINS %@", "PDF-PAGE-1-BODY")).firstMatch.exists, "Text mode labels page 2 but still builds page 1; current text content is not paginated")
+        XCTAssertFalse(app.textViews["PDF-PAGE-3-BODY"].exists, "Text mode must not build every PDF page at once")
         app.buttons["下一页"].tap()
-        XCTAssertTrue(app.staticTexts["PDF-PAGE-3-BODY"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["PDF-PAGE-3-BODY"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["下一页"].isEnabled)
         app.buttons["reader.find"].tap()
         app.textFields["reader.searchField"].tap()
         app.textFields["reader.searchField"].typeText("PDF-PAGE-1-SEARCH-END")
         XCTAssertTrue(app.staticTexts["第 1 / 3 页"].waitForExistence(timeout: 10))
-        let matchVisible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.staticTexts["PDF-PAGE-1-SEARCH-END"])
+        let matchVisible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.textViews.containing(NSPredicate(format: "label CONTAINS %@", "PDF-PAGE-1-SEARCH-END")).firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [matchVisible], timeout: 5), .completed, "Cross-page search must scroll the matched paragraph into view")
         let searchAttachment = XCTAttachment(screenshot: app.screenshot())
         searchAttachment.name = "PDF-cross-page-search-visible"

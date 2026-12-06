@@ -7,6 +7,7 @@ struct ReaderPlaybackBar: View {
     @Environment(AppStore.self) private var store
     let document: ReaderDocument
     let startingParagraph: Int?
+    let locateReading: (SpeechSegment) -> Void
     @State private var showingSpeed = false
     @State private var showingVoiceSettings = false
 
@@ -48,10 +49,23 @@ struct ReaderPlaybackBar: View {
                 .accessibilityHint(store.playback.canChangeVoice ? "选择朗读音色" : "暂停或停止朗读后可切换")
                 .accessibilityIdentifier("reader.voice")
                 Spacer(minLength: 0)
-                Text(supported ? (active ? store.playback.status : "日语 · 离线朗读") : (document.language == "ja-JP" ? "当前页之后没有可朗读文字" : "当前仅支持日语资料"))
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    .multilineTextAlignment(.trailing).lineLimit(3)
-                    .accessibilityIdentifier("reader.speechStatus")
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(supported ? (active ? store.playback.status : "日语 · 离线朗读") : (document.language == "ja-JP" ? "当前页之后没有可朗读文字" : "当前仅支持日语资料"))
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        .multilineTextAlignment(.trailing).lineLimit(2)
+                        .accessibilityIdentifier("reader.speechStatus")
+                    if active && store.playback.hasSession {
+                        Button {
+                            if let sentence = store.playback.highlightedSentence { locateReading(sentence) }
+                        } label: {
+                            Label("当前阅读位置", systemImage: "location.fill")
+                                .font(.caption).frame(minHeight: 44)
+                        }
+                        .disabled(store.playback.highlightedSentence == nil)
+                        .accessibilityHint(document.kind == .pdf ? "跳转到正在朗读的 PDF 原文" : "跳转到正在朗读的文本")
+                        .accessibilityIdentifier("reader.currentPosition")
+                    }
+                }
             }
             .padding(.horizontal, 24)
             HStack(spacing: 12) {
