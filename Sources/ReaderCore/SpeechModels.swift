@@ -117,6 +117,46 @@ public struct SpeechSegment: Equatable, Sendable, Identifiable {
 }
 
 public enum SpeechSegmenter {
+    /// The model emits at most about 29 seconds per request and slow rates
+    /// stretch every character, so slow playback needs shorter requests.
+    public static func maximumCharacters(forRate rate: Double) -> Int {
+        guard rate.isFinite, rate < 0.82 else { return 90 }
+        return max(24, Int(110 * rate))
+    }
+
+    /// Splits the first request of a session at clause breaks into parts that
+    /// roughly double in length. Audio starts after the short first part, and
+    /// each later part is ready before the previous one finishes playing as
+    /// long as synthesis runs at least twice as fast as playback.
+    public static func leadParts(_ text: String, firstPart: Int = 12) -> [String] {
+        let breaks: Set<Character> = ["、", "，", ",", "；", ";", "：", ":"]
+        let chars = Array(text)
+        var parts: [String] = []
+        var start = 0, target = max(4, firstPart)
+        while chars.count - start > target + 6 {
+            var end = start + target
+            while end < chars.count, !breaks.contains(chars[end - 1]) { end += 1 }
+            // Keep a remainder worth its own request.
+            guard chars.count - end >= 6 else { break }
+            parts.append(String(chars[start..<end]))
+            start = end; target *= 2
+        }
+        parts.append(String(chars[start...]))
+        return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    /// After re-segmenting with another limit, resume at the request that
+    /// contains the start of the one that was being read.
+    public static func index(in segments: [SpeechSegment], resuming old: SpeechSegment) -> Int {
+        guard let origin = old.chunkRanges.first else { return 0 }
+        let after = segments.firstIndex { segment in
+            guard let start = segment.chunkRanges.first else { return false }
+            return start.paragraphIndex > origin.paragraphIndex
+                || (start.paragraphIndex == origin.paragraphIndex && start.range.lowerBound > origin.range.lowerBound)
+        } ?? segments.count
+        return max(0, after - 1)
+    }
+
     public static func segments(document: ReaderDocument, maximumCharacters: Int = 90) -> [SpeechSegment] {
         guard document.kind == .pdf, !document.pageTexts.isEmpty else {
             return segments(paragraphs: document.paragraphs, maximumCharacters: maximumCharacters)

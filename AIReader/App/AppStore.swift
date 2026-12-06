@@ -27,7 +27,7 @@ public final class AppStore {
     public var selectedTab: AppTab = .home
     public var startupBlockedMessage: String?
 
-    @ObservationIgnored private var speechPDFIndex: (id: UUID, revision: Int, index: PDFTextIndex)?
+    @ObservationIgnored private var speechIndex: (id: UUID, revision: Int, index: PDFTextIndex?, paragraphCount: Int)?
 
     public var preferences: ReaderPreferences { snapshot.preferences }
     public var documents: [ReaderDocument] { snapshot.documents.filter { $0.deletedAt == nil } }
@@ -37,20 +37,27 @@ public final class AppStore {
         self.snapshot = LibrarySnapshot()
         playback.onParagraph = { [weak self] id, paragraph in
             guard let self, let document = self.document(id) else { return }
-            let page: Int
-            let progress: Double
-            if document.kind == .pdf {
-                if self.speechPDFIndex?.id != id || self.speechPDFIndex?.revision != document.contentRevision {
-                    self.speechPDFIndex = (id, document.contentRevision, PDFTextIndex(pageTexts: document.pageTexts))
+            Task {
+                // Indexing or counting a whole book is done once per revision, off the main thread.
+                if self.speechIndex?.id != id || self.speechIndex?.revision != document.contentRevision {
+                    let index = await Task.detached(priority: .utility) { () -> PDFTextIndex? in
+                        document.kind == .pdf ? PDFTextIndex(pageTexts: document.pageTexts) : nil
+                    }.value
+                    let count = index == nil ? await Task.detached(priority: .utility) { document.paragraphs.count }.value : 0
+                    self.speechIndex = (id, document.contentRevision, index, count)
                 }
-                page = self.speechPDFIndex?.index.page(forParagraph: paragraph) ?? document.position.pageIndex
-                progress = Double(page + 1) / Double(max(1, document.pageTexts.count))
-            } else {
-                page = document.position.pageIndex
-                progress = Double(paragraph) / Double(max(1, document.paragraphs.count))
+                let page: Int
+                let progress: Double
+                if let index = self.speechIndex?.index {
+                    page = index.page(forParagraph: paragraph) ?? document.position.pageIndex
+                    progress = Double(page + 1) / Double(max(1, document.pageTexts.count))
+                } else {
+                    page = document.position.pageIndex
+                    progress = Double(paragraph) / Double(max(1, self.speechIndex?.paragraphCount ?? 1))
+                }
+                let position = ReadingPosition(paragraphIndex: paragraph, pageIndex: page, progress: progress)
+                _ = await self.perform { try await $0.setPosition(id: id, position: position) }
             }
-            let position = ReadingPosition(paragraphIndex: paragraph, pageIndex: page, progress: progress)
-            Task { _ = await self.perform { try await $0.setPosition(id: id, position: position) } }
         }
         Task { await refresh() }
     }
@@ -105,15 +112,14 @@ public final class AppStore {
     }
 
     public func openDocument(_ id: UUID) {
-        let sourceTab = selectedTab
-        Task {
-            guard await perform({ try await $0.recordOpened(id: id) }) else { return }
-            switch sourceTab {
-            case .home: homePath.append(id)
-            case .library: libraryPath.append(id)
-            case .settings: settingsPath.append(id)
-            }
+        // Show the reader first; recording the open time does not need to delay it.
+        guard document(id) != nil else { return }
+        switch selectedTab {
+        case .home: homePath.append(id)
+        case .library: libraryPath.append(id)
+        case .settings: settingsPath.append(id)
         }
+        Task { await perform { try await $0.recordOpened(id: id) } }
     }
 
     public func newText(body: String = "", folderID: UUID? = nil) {

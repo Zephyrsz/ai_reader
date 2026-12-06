@@ -198,7 +198,15 @@ struct ImportFlowView: View {
                     guard let pdf = PDFDocument(url: staged) else { throw RepositoryError.unsupportedFile }
                     guard pdf.pageCount <= maxPages else { throw RepositoryError.tooManyPages }
                     if pdf.isLocked && !pdf.unlock(withPassword: password) { return ("", [], "password") }
-                    let pages = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+                    var pages: [String] = [], characters = 0
+                    pages.reserveCapacity(pdf.pageCount)
+                    for number in 0..<pdf.pageCount {
+                        // Extraction leaves autoreleased PDFKit objects for every page.
+                        let text = autoreleasepool { pdf.page(at: number)?.string ?? "" }
+                        characters += text.count
+                        guard characters <= maxCharacters else { throw RepositoryError.textTooLong }
+                        pages.append(text)
+                    }
                     let missing = pages.enumerated().filter { $0.element.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map { String($0.offset + 1) }
                     let text = pages.enumerated().compactMap { index, pageText in
                         let body = pageText.trimmingCharacters(in: .whitespacesAndNewlines)

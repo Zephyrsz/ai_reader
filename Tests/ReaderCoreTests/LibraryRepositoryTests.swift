@@ -99,6 +99,30 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.appendingPathComponent("temporary").path))
     }
 
+    func testPositionAndOpenTimePersistWithoutRewritingTheDocument() async throws {
+        let url = try root(); let repo = try LibraryRepository(root: url)
+        let document = try await repo.createText(title: "本", body: "一\n二\n三")
+        let file = url.appendingPathComponent("Documents/\(document.id.uuidString)/document.json")
+        let saved = try Data(contentsOf: file)
+        try await repo.recordOpened(id: document.id)
+        try await repo.setPosition(id: document.id, position: ReadingPosition(paragraphIndex: 9, progress: 0.5))
+        XCTAssertEqual(try Data(contentsOf: file), saved, "Reading progress must not re-encode the text")
+        func reopen() async throws -> ReaderDocument {
+            let first = await (try LibraryRepository(root: url)).snapshot().documents.first
+            return try XCTUnwrap(first)
+        }
+        var reopened = try await reopen()
+        XCTAssertEqual(reopened.position, ReadingPosition(paragraphIndex: 2, progress: 0.5))
+        XCTAssertNotNil(reopened.lastOpenedAt)
+        // A full save keeps the position, and an edit invalidates it.
+        try await repo.toggleFavorite(id: document.id)
+        reopened = try await reopen()
+        XCTAssertEqual(reopened.position.paragraphIndex, 2)
+        _ = try await repo.updateText(id: document.id, title: "本", body: "新しい本文")
+        reopened = try await reopen()
+        XCTAssertEqual(reopened.position, ReadingPosition())
+    }
+
     func testCorruptDocumentIsReportedAndNeverOverwrittenOnLoad() async throws {
         let url = try root(); let documents = url.appendingPathComponent("Documents/\(UUID())")
         try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)

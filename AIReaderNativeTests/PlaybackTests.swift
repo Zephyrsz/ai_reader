@@ -58,8 +58,10 @@ final class PlaybackTests: XCTestCase {
         try await waitUntil { runtime.requests.count >= 3 && coordinator.state == .playing }
         XCTAssertEqual(runtime.requests.prefix(3).map(\.text), ["第一句。", "第二句。", "第三句。"])
         XCTAssertEqual(coordinator.segmentIndex, 0)
-        try await waitUntil { coordinator.segmentIndex == 1 && coordinator.state == .playing }
-        XCTAssertEqual(coordinator.highlightedSentence?.sentenceRange, 4..<8)
+        // The state stays "playing" between sentences, so wait for the audio itself.
+        try await waitUntil { coordinator.segmentIndex == 1 && coordinator.highlightedSentence?.sentenceRange == 4..<8 }
+        XCTAssertEqual(coordinator.state, .playing)
+        try await waitUntil { runtime.requests.count >= 4 }
         XCTAssertEqual(runtime.requests.prefix(4).map(\.text), ["第一句。", "第二句。", "第三句。", "第四句。"])
     }
 
@@ -142,6 +144,54 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(reportedPages.last, 3)
     }
 
+    func testUnpronounceableSentenceIsSkippedInsteadOfStoppingPlayback() async throws {
+        let (coordinator, runtime, root) = makeCoordinator()
+        defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
+        runtime.unpronounceable = ["……！"]
+        coordinator.start(document: ReaderDocument(title: "Test", text: "第一句。……！第三句。"), paragraph: 0, voice: .cn0202, rate: 1)
+        runtime.proceed.signal()
+        try await waitUntil { coordinator.segmentIndex == 2 && coordinator.state == .playing }
+        XCTAssertEqual(coordinator.highlightedSentence?.text, "第三句。")
+        XCTAssertNil(coordinator.errorMessage)
+    }
+
+    func testFirstLongSentenceStartsWithAShortPartAndKeepsOneHighlight() async throws {
+        let (coordinator, runtime, root) = makeCoordinator()
+        defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
+        let first = "今天的天气非常好，我们一起去公园里散步吧，路上可以看到很多美丽的花朵和树木，还有小鸟在天空中自由地飞翔。"
+        coordinator.start(document: ReaderDocument(title: "Test", text: first + "第二句。"), paragraph: 0, voice: .cn0202, rate: 1)
+        runtime.proceed.signal()
+        try await waitUntil { coordinator.state == .playing }
+        let lead = try XCTUnwrap(runtime.requests.first?.text)
+        XCTAssertLessThan(lead.count, first.count / 2)
+        XCTAssertTrue(first.hasPrefix(lead))
+        XCTAssertEqual(coordinator.highlightedSentence?.text, first)
+        try await waitUntil { runtime.requests.count >= 3 }
+        // Every part of the first sentence is requested before the next sentence.
+        let parts = runtime.requests.map(\.text).prefix { $0 != "第二句。" }
+        XCTAssertEqual(parts.joined(), first)
+    }
+
+    func testSlowerRateResegmentsAndContinuesFromTheSameText() async throws {
+        let (coordinator, runtime, root) = makeCoordinator()
+        defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
+        let long = String(repeating: "这是一段没有句号的长文字，", count: 12)
+        let document = ReaderDocument(title: "Test", text: "第一句。" + long)
+        coordinator.start(document: document, paragraph: 0, voice: .cn0202, rate: 1)
+        try await waitUntil { runtime.started }
+        coordinator.pause()
+        coordinator.skip(1)
+        runtime.proceed.signal()
+        try await waitUntil { coordinator.segmentIndex == 1 }
+        let before = coordinator.segmentCount
+        var preferences = ReaderPreferences(); preferences.defaultRate = 0.5
+        coordinator.reconcile(documents: [document], preferences: preferences)
+        try await waitUntil { coordinator.segmentCount > before }
+        XCTAssertEqual(coordinator.segmentIndex, 1)
+        try await waitUntil { runtime.requests.last?.rate == 0.5 }
+        XCTAssertLessThanOrEqual(runtime.requests.last?.text.count ?? .max, SpeechSegmenter.maximumCharacters(forRate: 0.5))
+    }
+
     private func makeCoordinator() -> (SpeechPlaybackCoordinator, ControlledRuntime, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Playback-\(UUID())")
         let runtime = ControlledRuntime()
@@ -161,6 +211,7 @@ private final class ControlledRuntime: SpeechRuntime, @unchecked Sendable {
     private let lock = NSLock()
     private var didStart = false, didFinish = false
     private var recorded: [SpeechRequest] = []
+    var unpronounceable: Set<String> = []
     var started: Bool { lock.lock(); defer { lock.unlock() }; return didStart }
     var finished: Bool { lock.lock(); defer { lock.unlock() }; return didFinish }
     var requests: [SpeechRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
@@ -169,6 +220,7 @@ private final class ControlledRuntime: SpeechRuntime, @unchecked Sendable {
     func synthesize(_ request: SpeechRequest) throws -> Data {
         lock.lock(); recorded.append(request); let first = !didStart; didStart = true; lock.unlock()
         if first { _ = proceed.wait(timeout: .now() + 10) }
+        if unpronounceable.contains(request.text) { throw SpeechError.invalidText }
         var data = Data()
         func text(_ value: String) { data.append(contentsOf: value.utf8) }
         func number<T: FixedWidthInteger>(_ value: T) { var little = value.littleEndian; withUnsafeBytes(of: &little) { data.append(contentsOf: $0) } }

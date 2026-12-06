@@ -76,6 +76,34 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(segments.map(\.text).joined(), text)
     }
 
+    func testLeadPartsGrowAtClauseBreaksAndPreserveText() {
+        let text = "今天的天气非常好，我们一起去公园里散步吧，路上可以看到很多美丽的花朵和树木，还有小鸟在天空中自由地飞翔，孩子们在草地上开心地玩耍。"
+        let parts = SpeechSegmenter.leadParts(text)
+        XCTAssertEqual(parts.joined(), text)
+        XCTAssertGreaterThan(parts.count, 2)
+        XCTAssertLessThanOrEqual(parts[0].count, 24)
+        XCTAssertTrue(parts.dropLast().allSatisfy { $0.hasSuffix("，") })
+        XCTAssertGreaterThan(parts[1].count, parts[0].count)
+        XCTAssertEqual(SpeechSegmenter.leadParts("短句不需要拆分，直接朗读。"), ["短句不需要拆分，直接朗读。"])
+        let unbroken = String(repeating: "字", count: 80)
+        XCTAssertEqual(SpeechSegmenter.leadParts(unbroken), [unbroken])
+    }
+
+    func testSlowRatesUseShorterRequestsAndResumeAtTheSameText() {
+        XCTAssertEqual(SpeechSegmenter.maximumCharacters(forRate: 1), 90)
+        XCTAssertEqual(SpeechSegmenter.maximumCharacters(forRate: 2), 90)
+        XCTAssertEqual(SpeechSegmenter.maximumCharacters(forRate: 0.5), 55)
+        let paragraphs = ["第一句。", String(repeating: "这是一段没有句号的长文字，", count: 12)]
+        let normal = SpeechSegmenter.segments(paragraphs: paragraphs)
+        let slow = SpeechSegmenter.segments(paragraphs: paragraphs, maximumCharacters: 55)
+        XCTAssertGreaterThan(slow.count, normal.count)
+        let resumed = slow[SpeechSegmenter.index(in: slow, resuming: normal[2])]
+        let origin = normal[2].chunkRanges[0], range = resumed.chunkRanges[0]
+        XCTAssertEqual(range.paragraphIndex, origin.paragraphIndex)
+        XCTAssertTrue(range.range.contains(origin.range.lowerBound))
+        XCTAssertEqual(SpeechSegmenter.index(in: slow, resuming: normal[0]), 0)
+    }
+
     func testLegacyVoicePreferenceMigratesToChineseModel() throws {
         let old = Data(#"{"appearance":"dark","fontSize":22,"lineSpacing":8,"defaultRate":1.25,"followSpeech":true,"voice":24}"#.utf8)
         let prefs = try JSONDecoder().decode(ReaderPreferences.self, from: old)

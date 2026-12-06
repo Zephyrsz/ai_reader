@@ -44,7 +44,11 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var segments: [SpeechSegment] = []
     @ObservationIgnored private var session = UUID()
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var segmentLimit = 90
     @ObservationIgnored private var prefetchQueue = PrefetchRingBuffer(capacity: 2)
+    @ObservationIgnored private var currentAudio: [AudioTask] = []
+    @ObservationIgnored private var idleRelease: Task<Void, Never>?
+    @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var completion: CheckedContinuation<Void, Error>?
     @ObservationIgnored private var wantsPlayback = true
@@ -73,15 +77,33 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     }
 
     func start(document: ReaderDocument, paragraph: Int, voice: SpeechVoice, rate: Double) {
-        stop()
+        // The model stays loaded: another session is about to use it.
+        cancelPipeline()
+        segments = []; segmentCount = 0; errorMessage = nil; highlightedSegmentIndex = nil
         self.document = document; documentID = document.id; title = document.title
         self.voice = voice; self.rate = rate
         guard document.language == "zh-CN" else { fail(SpeechError.unsupportedLanguage); return }
-        segments = SpeechSegmenter.segments(document: document)
-        segmentCount = segments.count
-        guard !segments.isEmpty else { fail(SpeechError.invalidText); return }
-        let index = segments.firstIndex { $0.chunkRanges.contains { $0.paragraphIndex >= paragraph } } ?? 0
-        run(from: index)
+        wantsPlayback = true; state = .preparing
+        segment(document, autoplay: true) { segments in
+            segments.firstIndex { $0.chunkRanges.contains { $0.paragraphIndex >= paragraph } } ?? 0
+        }
+    }
+
+    /// Splitting a whole book into sentences takes long enough to drop
+    /// frames, so it runs off the main thread before playback starts.
+    private func segment(_ document: ReaderDocument, autoplay: Bool, startIndex: @escaping ([SpeechSegment]) -> Int) {
+        let token = session
+        let limit = SpeechSegmenter.maximumCharacters(forRate: rate)
+        task = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                SpeechSegmenter.segments(document: document, maximumCharacters: limit)
+            }.value
+            guard let self, self.session == token, !Task.isCancelled else { return }
+            self.segments = result; self.segmentCount = result.count; self.segmentLimit = limit
+            guard !result.isEmpty else { self.fail(SpeechError.invalidText); return }
+            // A pause during segmentation must survive into the session.
+            self.run(from: startIndex(result), autoplay: autoplay && self.wantsPlayback)
+        }
     }
 
     func preview(_ voice: SpeechVoice, rate: Double) {
@@ -93,18 +115,38 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
 
     func pause() {
         guard isActive else { return }
+        resumeAfterInterruption = false
+        // Audio already being prepared stays queued so resuming is immediate.
         wantsPlayback = false; player?.pause(); state = .paused
-        clearPrefetchQueue()
         updateNowPlaying()
         endBackgroundTask()
+        scheduleIdleRelease()
+    }
+
+    /// A long pause should not keep the model in memory. Loading it again
+    /// takes a fraction of a second.
+    private func scheduleIdleRelease() {
+        idleRelease?.cancel()
+        idleRelease = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard let self, !Task.isCancelled, !self.isActive else { return }
+            self.service.releaseResources()
+        }
     }
 
     func resume() {
         if (state == .completed || state == .failed) && !segments.isEmpty {
             let index = state == .completed ? 0 : segmentIndex
-            cancelPipeline(); run(from: index); return
+            cancelPipeline()
+            if segmentLimit != SpeechSegmenter.maximumCharacters(forRate: rate), let document, segments.indices.contains(index) {
+                let old = segments[index]
+                wantsPlayback = true; state = .preparing
+                segment(document, autoplay: true) { SpeechSegmenter.index(in: $0, resuming: old) }
+            } else { run(from: index) }
+            return
         }
         guard state == .paused else { return }
+        idleRelease?.cancel()
         wantsPlayback = true
         state = .preparing
         let token = session
@@ -156,7 +198,12 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
             let wasActive = isActive
             let index = segmentIndex
             cancelPipeline(); document = current; voice = preferences.voice; rate = newRate
-            run(from: index, autoplay: wasActive)
+            if segmentLimit != SpeechSegmenter.maximumCharacters(forRate: newRate), segments.indices.contains(index) {
+                // Slow rates need shorter requests; continue from the same text.
+                let old = segments[index]
+                wantsPlayback = wasActive; state = wasActive ? .preparing : .paused
+                segment(current, autoplay: wasActive) { SpeechSegmenter.index(in: $0, resuming: old) }
+            } else { run(from: index, autoplay: wasActive) }
         }
     }
 
@@ -168,6 +215,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
 
     private func run(from index: Int, autoplay: Bool = true) {
         let token = session
+        idleRelease?.cancel()
         wantsPlayback = autoplay; errorMessage = nil; segmentIndex = index
         state = autoplay ? .preparing : .paused
         let currentVoice = voice, currentRate = rate
@@ -177,6 +225,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
                 if autoplay { try await self.audioSession.activate() }
                 try Task.checkCancellation()
                 guard self.session == token else { return }
+                var spoke = false
                 for position in index..<self.segments.count {
                     try Task.checkCancellation()
                     guard self.session == token else { return }
@@ -185,20 +234,50 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
                     let enteredParagraph = position == index || self.paragraphIndex != segment.paragraphIndex
                     self.paragraphIndex = segment.paragraphIndex
                     if enteredParagraph, let id = self.documentID { self.onParagraph?(id, segment.paragraphIndex) }
-                    if self.wantsPlayback { self.state = .preparing; self.beginBackgroundTask() }
-                    let url: URL
+                    if self.wantsPlayback { self.beginBackgroundTask() }
                     if let pending = self.takePrefetchedAudio(for: position) {
-                        url = try await pending.value
+                        self.currentAudio = [pending]
                     } else {
-                        url = try await self.service.synthesize(text: segment.text, language: "zh-CN", voice: currentVoice, rate: currentRate)
+                        // Only the first request of a session makes the listener
+                        // wait, so it starts with a short part unless the whole
+                        // sentence is already cached.
+                        let cached = self.service.hasCachedAudio(text: segment.text, language: "zh-CN", voice: currentVoice, rate: currentRate)
+                        let texts = position == index && !cached ? SpeechSegmenter.leadParts(segment.text) : [segment.text]
+                        var tasks: [AudioTask] = []
+                        for text in texts {
+                            tasks.append(self.audioTask(text, after: tasks.last, voice: currentVoice, rate: currentRate))
+                        }
+                        self.currentAudio = tasks
                     }
-                    try Task.checkCancellation()
-                    guard self.session == token else { return }
                     self.fillPrefetchQueue(after: position, session: token, voice: currentVoice, rate: currentRate)
-                    try await self.play(url, session: token, position: position)
-                    guard self.session == token else { return }
-                    self.player = nil
+                    // Between sentences the next audio is normally ready. Show
+                    // progress only when the listener actually has to wait.
+                    let waiting = Task { [weak self] in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard let self, !Task.isCancelled, self.session == token,
+                              self.wantsPlayback, self.state == .playing else { return }
+                        self.state = .preparing
+                    }
+                    defer { waiting.cancel() }
+                    do {
+                        for pending in self.currentAudio {
+                            let audio = try await pending.value
+                            waiting.cancel()
+                            try Task.checkCancellation()
+                            guard self.session == token else { return }
+                            try await self.play(audio.player, session: token, position: position)
+                            guard self.session == token else { return }
+                            self.player = nil
+                            spoke = true
+                        }
+                    } catch SpeechError.invalidText {
+                        // Nothing pronounceable here, such as a line of symbols
+                        // or Latin text. Continue with the next sentence.
+                        for pending in self.currentAudio { pending.cancel() }
+                    }
+                    self.currentAudio = []
                 }
+                guard spoke else { throw SpeechError.invalidText }
                 self.state = .completed
                 self.highlightedSegmentIndex = nil
                 self.player = nil; self.endBackgroundTask(); self.updateNowPlaying()
@@ -212,11 +291,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func play(_ url: URL, session token: UUID, position: Int) async throws {
-        let prepared = try await audioSession.preparePlayer(url)
-        try Task.checkCancellation()
-        guard session == token else { throw CancellationError() }
-        let audio = prepared.player
+    private func play(_ audio: AVAudioPlayer, session token: UUID, position: Int) async throws {
         audio.delegate = self
         player = audio
         try await withCheckedThrowingContinuation { continuation in
@@ -236,6 +311,10 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         session = UUID()
         activationTask?.cancel(); activationTask = nil
         task?.cancel(); task = nil
+        idleRelease?.cancel(); idleRelease = nil
+        resumeAfterInterruption = false
+        for pending in currentAudio { pending.cancel() }
+        currentAudio = []
         clearPrefetchQueue()
         service.invalidate()
         player?.stop(); player?.delegate = nil; player = nil
@@ -302,8 +381,23 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         bind(center.previousTrackCommand) { [weak self] in self?.skip(-1) }
         bind(center.stopCommand) { [weak self] in self?.stop() }
         let notifications = NotificationCenter.default
-        observations.append(notifications.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.pause() }
+        observations.append(notifications.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] notification in
+            let type = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap { AVAudioSession.InterruptionType(rawValue: $0) }
+            let options = AVAudioSession.InterruptionOptions(rawValue: notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            Task { @MainActor in
+                guard let self else { return }
+                if type == .ended {
+                    // Continue after a call or alarm only if it was the
+                    // interruption, not the listener, that paused reading.
+                    let shouldResume = self.resumeAfterInterruption && options.contains(.shouldResume) && self.state == .paused
+                    self.resumeAfterInterruption = false
+                    if shouldResume { self.resume() }
+                } else {
+                    let wasActive = self.isActive
+                    self.pause()
+                    self.resumeAfterInterruption = wasActive
+                }
+            }
         })
         observations.append(notifications.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] notification in
             guard let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
@@ -316,15 +410,32 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         observations.append(notifications.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.clearPrefetchQueue()
+                // Cancelling audio that is about to play only adds a stall; an
+                // inference in progress cannot be interrupted anyway.
+                if !self.isActive { self.clearPrefetchQueue() }
                 self.service.releaseResources()
             }
         })
     }
 
+    /// Synthesized audio with its player already created, so the next
+    /// sentence starts as soon as the current one ends.
+    private typealias AudioTask = Task<SpeechAudioSession.PreparedAudio, Error>
+
     private struct PrefetchedAudio {
         let position: Int
-        let task: Task<URL, Error>
+        let task: AudioTask
+    }
+
+    /// Requests run one at a time in the order they are created. Waiting for
+    /// the predecessor keeps at most one request admitted to the service.
+    private func audioTask(_ text: String, after predecessor: AudioTask?, voice: SpeechVoice, rate: Double) -> AudioTask {
+        Task { [service, audioSession] in
+            if let predecessor { _ = try? await predecessor.value }
+            try Task.checkCancellation()
+            let url = try await service.synthesize(text: text, language: "zh-CN", voice: voice, rate: rate)
+            return try await audioSession.preparePlayer(url)
+        }
     }
 
     private struct PrefetchRingBuffer {
@@ -370,17 +481,11 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     private func fillPrefetchQueue(after position: Int, session token: UUID, voice: SpeechVoice, rate: Double) {
         guard wantsPlayback, self.session == token else { return }
         var positions = Set(prefetchQueue.elements.map(\.position))
-        var predecessor = prefetchQueue.last?.task
+        var predecessor = prefetchQueue.last?.task ?? currentAudio.last
         var next = position + 1
         while prefetchQueue.count < prefetchQueue.capacity && next < segments.count {
             if !positions.contains(next) {
-                let text = segments[next].text
-                let previousTask = predecessor
-                let task = Task { [service] in
-                    if let previousTask { _ = try await previousTask.value }
-                    try Task.checkCancellation()
-                    return try await service.synthesize(text: text, language: "zh-CN", voice: voice, rate: rate)
-                }
+                let task = audioTask(segments[next].text, after: predecessor, voice: voice, rate: rate)
                 prefetchQueue.append(PrefetchedAudio(position: next, task: task))
                 positions.insert(next)
                 predecessor = task
@@ -389,7 +494,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func takePrefetchedAudio(for position: Int) -> Task<URL, Error>? {
+    private func takePrefetchedAudio(for position: Int) -> AudioTask? {
         guard prefetchQueue.first?.position == position else { return nil }
         return prefetchQueue.popFirst()?.task
     }
@@ -405,7 +510,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
 }
 
 /// Audio session IPC can block; keep category/activation changes off the UI thread.
-private final class SpeechAudioSession: @unchecked Sendable {
+final class SpeechAudioSession: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.aireader.audio-session", qos: .userInitiated)
     func activate() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

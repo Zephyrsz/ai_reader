@@ -35,11 +35,7 @@ public final class LocalSpeechService: TTSEngine, @unchecked Sendable {
     public func synthesize(text: String, language: String, voice: SpeechVoice, rate: Double) async throws -> URL {
         let request = try SpeechRequest(text: text, language: language, voice: voice, rate: rate)
         return try await submit { ticket in
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            var identity = Data(self.runtime.cacheIdentity.utf8)
-            identity.append(try encoder.encode(request))
-            let key = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
-            let url = self.cacheDirectory.appendingPathComponent(key + ".wav")
+            let url = try self.cacheURL(for: request)
             if let data = try? Data(contentsOf: url), (try? SpeechWAV(data: data)) != nil {
                 try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
                 return url
@@ -54,6 +50,22 @@ public final class LocalSpeechService: TTSEngine, @unchecked Sendable {
             try self.trimCache(keeping: url)
             return url
         }
+    }
+
+    /// A cheap file check, safe from any thread. The audio is still validated
+    /// when it is requested.
+    public func hasCachedAudio(text: String, language: String, voice: SpeechVoice, rate: Double) -> Bool {
+        guard let request = try? SpeechRequest(text: text, language: language, voice: voice, rate: rate),
+              let url = try? cacheURL(for: request) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private func cacheURL(for request: SpeechRequest) throws -> URL {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        var identity = Data(runtime.cacheIdentity.utf8)
+        identity.append(try encoder.encode(request))
+        let key = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+        return cacheDirectory.appendingPathComponent(key + ".wav")
     }
 
     public func cancel() async { invalidate() }

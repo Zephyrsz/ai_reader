@@ -7,7 +7,18 @@ public actor LibraryRepository {
     private var draftRecords: [UUID: EditorDraft]
     private var catalog: Catalog
     private var loadWarnings: [String]
+    private var paragraphCounts: [UUID: (revision: Int, count: Int)] = [:]
     private let fileManager = FileManager.default
+
+    /// Position and open time change far more often than content. They are
+    /// saved beside the record so that turning a page or reading a sentence
+    /// aloud does not re-encode the whole text. The record keeps the values
+    /// from its last full save; this file overrides them for the same revision.
+    private struct ReadingState: Codable {
+        var contentRevision: Int
+        var position: ReadingPosition
+        var lastOpenedAt: Date?
+    }
 
     private struct Catalog: Codable {
         var schemaVersion = 1
@@ -38,8 +49,14 @@ public actor LibraryRepository {
         for directory in dirs {
             let file = directory.appendingPathComponent("document.json")
             do {
-                let record = try Self.decoder().decode(ReaderDocument.self, from: Data(contentsOf: file))
+                var record = try Self.decoder().decode(ReaderDocument.self, from: Data(contentsOf: file))
                 guard directory.lastPathComponent == record.id.uuidString else { throw CocoaError(.fileReadCorruptFile) }
+                if let data = try? Data(contentsOf: directory.appendingPathComponent("reading-state.json")),
+                   let state = try? Self.decoder().decode(ReadingState.self, from: data),
+                   state.contentRevision == record.contentRevision {
+                    record.position = state.position
+                    record.lastOpenedAt = state.lastOpenedAt ?? record.lastOpenedAt
+                }
                 loaded[record.id] = record
             } catch { warnings.append("无法读取资料 \(directory.lastPathComponent)。原文件已保留，请备份后检查。") }
         }
@@ -157,7 +174,7 @@ public actor LibraryRepository {
         for id in ids where records[id] != nil {
             let directory = documentDirectory(id)
             if fileManager.fileExists(atPath: directory.path) { try fileManager.removeItem(at: directory) }
-            records.removeValue(forKey: id)
+            records.removeValue(forKey: id); paragraphCounts.removeValue(forKey: id)
             let relatedDrafts = draftRecords.values.filter { $0.documentID == id }.map(\.id)
             for draftID in relatedDrafts { try removeDraft(id: draftID) }
         }
@@ -192,17 +209,19 @@ public actor LibraryRepository {
     }
 
     public func recordOpened(id: UUID) throws {
-        var document = try activeDocument(id); document.lastOpenedAt = Date(); try commit(document)
+        var document = try activeDocument(id); document.lastOpenedAt = Date(); try commitReadingState(document)
     }
 
     public func setPosition(id: UUID, position: ReadingPosition) throws {
         var document = try activeDocument(id)
-        document.position = ReadingPosition(
-            paragraphIndex: min(max(0, position.paragraphIndex), max(0, document.paragraphs.count - 1)),
+        let next = ReadingPosition(
+            paragraphIndex: min(max(0, position.paragraphIndex), max(0, paragraphCount(document) - 1)),
             pageIndex: min(max(0, position.pageIndex), max(0, document.pageTexts.count - 1)),
             progress: position.progress.isFinite ? min(max(position.progress, 0), 1) : 0
         )
-        try commit(document)
+        guard next != document.position else { return }
+        document.position = next
+        try commitReadingState(document)
     }
 
     public func addBookmark(id: UUID, paragraphIndex: Int, pageIndex: Int? = nil) throws {
@@ -304,7 +323,7 @@ public actor LibraryRepository {
             if fileManager.fileExists(atPath: root.path), !fileManager.fileExists(atPath: backup.path) { try? fileManager.removeItem(at: marker) }
             throw error
         }
-        records = [:]; draftRecords = [:]; catalog = Catalog(); loadWarnings = []
+        records = [:]; draftRecords = [:]; catalog = Catalog(); loadWarnings = []; paragraphCounts = [:]
         do {
             try fileManager.removeItem(at: backup)
             try fileManager.removeItem(at: marker)
@@ -357,6 +376,18 @@ public actor LibraryRepository {
         if !fileManager.fileExists(atPath: directory.path) { try fileManager.createDirectory(at: directory, withIntermediateDirectories: true) }
         try Self.encode(document).write(to: directory.appendingPathComponent("document.json"), options: .atomic)
         records[document.id] = document
+    }
+    private func commitReadingState(_ document: ReaderDocument) throws {
+        let state = ReadingState(contentRevision: document.contentRevision, position: document.position, lastOpenedAt: document.lastOpenedAt)
+        try Self.encode(state).write(to: documentDirectory(document.id).appendingPathComponent("reading-state.json"), options: .atomic)
+        records[document.id] = document
+    }
+    /// Splitting a long text to count its paragraphs is too slow to repeat on every save.
+    private func paragraphCount(_ document: ReaderDocument) -> Int {
+        if let cached = paragraphCounts[document.id], cached.revision == document.contentRevision { return cached.count }
+        let count = document.paragraphs.count
+        paragraphCounts[document.id] = (document.contentRevision, count)
+        return count
     }
     private func saveCatalog(_ next: Catalog) throws { try Self.encode(next).write(to: root.appendingPathComponent("library.json"), options: .atomic) }
     private static func decoder() -> JSONDecoder { let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .millisecondsSince1970; return decoder }

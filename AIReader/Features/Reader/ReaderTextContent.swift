@@ -10,6 +10,9 @@ struct ReaderTextContent: View {
     let document: ReaderDocument
     let paragraphs: [String]
     var paragraphOffset = 0
+    /// Supplied for whole-text documents so scrolling and speech updates do
+    /// not rebuild every block of a long text.
+    var precomputedBlocks: [ReadingTextBlock]? = nil
     let query: String
     @Binding var textProgress: Double
     @Binding var currentParagraph: Int
@@ -17,7 +20,7 @@ struct ReaderTextContent: View {
     @Binding var showingBookmarks: Bool
 
     private var blocks: [ReadingTextBlock] {
-        ReadingTextBlock.blocks(paragraphs: paragraphs, paragraphOffset: paragraphOffset, joinSoftLines: document.kind == .pdf)
+        precomputedBlocks ?? ReadingTextBlock.blocks(paragraphs: paragraphs, paragraphOffset: paragraphOffset, joinSoftLines: document.kind == .pdf)
     }
 
     private func blockID(containing paragraph: Int) -> Int {

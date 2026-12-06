@@ -32,7 +32,14 @@ public struct PDFTextIndex: Sendable {
 
     public func page(forParagraph paragraph: Int) -> Int? {
         guard paragraph >= 0, paragraph < paragraphCount else { return nil }
-        return bodies.firstIndex { !$0.isEmpty && paragraph >= $0.lowerBound - 1 && paragraph < $0.upperBound }
+        // Page ranges are ascending, so the first page ending after the
+        // paragraph owns it (its heading is the paragraph before its body).
+        var low = 0, high = bodies.count
+        while low < high {
+            let middle = (low + high) / 2
+            if bodies[middle].upperBound <= paragraph { low = middle + 1 } else { high = middle }
+        }
+        return low < bodies.count ? low : nil
     }
 
     /// Prefer a visible/restored body paragraph on this page; otherwise start

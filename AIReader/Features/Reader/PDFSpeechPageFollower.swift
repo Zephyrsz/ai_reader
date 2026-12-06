@@ -31,8 +31,10 @@ struct PDFSpeechPageFollower: View {
         if let pdf = pdfView?.document {
             let selections = PDFSpeechHighlight.selections(for: sentence, in: pdf, index: index)
             pdfView?.highlightedSelections = selections
-            if follow, let first = selections.first {
-                pdfView?.go(to: first)
+            if follow, let first = selections.first, let pdfView {
+                // Scrolling for every sentence makes the page jump and redraw.
+                // Move only when the sentence is off screen or was asked for.
+                if locateRequest != handledLocateRequest || !PDFSpeechHighlight.isVisible(first, in: pdfView) { pdfView.go(to: first) }
                 handledLocateRequest = locateRequest
             }
         }
@@ -42,6 +44,12 @@ struct PDFSpeechPageFollower: View {
 
 @MainActor
 enum PDFSpeechHighlight {
+    static func isVisible(_ selection: PDFSelection, in view: PDFView) -> Bool {
+        guard let page = selection.pages.first else { return false }
+        let rect = view.convert(selection.bounds(for: page), from: page)
+        return rect.minY >= view.bounds.minY + 24 && rect.maxY <= view.bounds.maxY - 24
+    }
+
     static func selections(for sentence: SpeechSegment, in pdf: PDFDocument, index: PDFTextIndex) -> [PDFSelection] {
         var selections: [PDFSelection] = []
         // Read only pages touched by this sentence, and map character offsets

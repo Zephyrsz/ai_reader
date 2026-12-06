@@ -8,8 +8,12 @@ struct PDFOriginalView: UIViewRepresentable {
     let pageChanged: (Int) -> Void
     func makeUIView(context: Context) -> RestoringPDFView {
         let view = RestoringPDFView()
-        view.autoScales = true; view.displayMode = .singlePageContinuous; view.displayDirection = .vertical; view.document = document
+        view.autoScales = true; view.displayMode = .singlePageContinuous; view.displayDirection = .vertical
+        // Shadows are composited for every page while scrolling.
+        view.pageShadowsEnabled = false
+        view.document = document
         view.pendingPage = document.page(at: pageIndex)
+        context.coordinator.requestedPage = pageIndex
         DispatchQueue.main.async { pdfView = view }
         context.coordinator.attach(view)
         return view
@@ -17,8 +21,13 @@ struct PDFOriginalView: UIViewRepresentable {
     func updateUIView(_ view: RestoringPDFView, context: Context) {
         context.coordinator.pageChanged = pageChanged
         if view.document !== document { view.document = document; view.pendingPage = document.page(at: pageIndex) }
+        // Navigate only when the caller asked for another page. Unrelated
+        // updates arrive while the user scrolls, before the scrolled-to page
+        // is reported back, and must not pull the view back to the old page.
+        let requested = context.coordinator.requestedPage != pageIndex
+        context.coordinator.requestedPage = pageIndex
         if view.pendingPage != nil { view.pendingPage = document.page(at: pageIndex) }
-        else if view.currentPage.map({ document.index(for: $0) }) != pageIndex, let page = document.page(at: pageIndex) { view.go(to: page) }
+        else if requested, view.currentPage.map({ document.index(for: $0) }) != pageIndex, let page = document.page(at: pageIndex) { view.go(to: page) }
         if pdfView !== view { DispatchQueue.main.async { pdfView = view } }
     }
     static func dismantleUIView(_ view: RestoringPDFView, coordinator: Coordinator) {
@@ -40,6 +49,7 @@ struct PDFOriginalView: UIViewRepresentable {
 
     final class Coordinator: NSObject {
         var pageChanged: (Int) -> Void
+        var requestedPage = 0
         init(pageChanged: @escaping (Int) -> Void) { self.pageChanged = pageChanged }
         private weak var view: PDFView?
         func attach(_ view: PDFView) { self.view = view; NotificationCenter.default.addObserver(self, selector: #selector(changed(_:)), name: Notification.Name.PDFViewPageChanged, object: view) }
@@ -50,6 +60,7 @@ struct PDFOriginalView: UIViewRepresentable {
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self, let view, self.view === view,
                       let current = view.currentPage, view.document?.index(for: current) == index else { return }
+                self.requestedPage = index
                 self.pageChanged(index)
             }
         }

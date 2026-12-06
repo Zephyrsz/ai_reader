@@ -38,6 +38,9 @@ struct ReaderView: View {
     @State private var hasLoaded = false
     @State private var textIndex = PDFTextIndex(pageTexts: [])
     @State private var textParagraphs: [String] = []
+    @State private var textBlocks: [ReadingTextBlock] = []
+    @State private var thumbnails: PDFThumbnailProvider?
+    @State private var outline: [OutlineEntry] = []
     @State private var currentParagraph = 0
     @State private var locateSpeechRequest = 0
 
@@ -74,7 +77,11 @@ struct ReaderView: View {
                 .onChange(of: showingFind) { _, visible in
                     if !visible { searchSession.cancel(); searching = false }
                 }
-                .onDisappear { saveNow(); searchSession.cancel(); pdfPassword = ""; pdfView?.document = nil; pdfView = nil; pdfDocument = nil }
+                .onDisappear { saveNow(); searchSession.cancel(); pdfPassword = ""; pdfView?.document = nil; pdfView = nil; pdfDocument = nil; thumbnails = nil; outline = [] }
+                .onChange(of: showingBookmarks) { _, visible in
+                    // Walk the outline once per presentation, not on every view update.
+                    if visible { outline = pdfDocument?.outlineRoot.map(outlineEntries) ?? [] }
+                }
                 .onChange(of: scenePhase) { _, phase in if phase != .active { saveNow() } }
                 .sheet(isPresented: $showingAppearance) {
                     NavigationStack { ReadingAppearanceSheet().toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { showingAppearance = false }.frame(minWidth: 44, minHeight: 44) } } }
@@ -140,6 +147,7 @@ struct ReaderView: View {
             : textParagraphs
         return ReaderTextContent(document: document, paragraphs: paragraphs,
                           paragraphOffset: isPDF ? textIndex.paragraphRange(on: pdfPage).lowerBound : 0,
+                          precomputedBlocks: isPDF ? nil : textBlocks,
                           query: query, textProgress: $textProgress,
                           currentParagraph: $currentParagraph, targetParagraph: $targetParagraph,
                           showingBookmarks: $showingBookmarks)
@@ -234,9 +242,9 @@ struct ReaderView: View {
     private func bookmarkSheet(_ document: ReaderDocument) -> some View {
         NavigationStack {
             List {
-                if let outline = pdfDocument?.outlineRoot, outline.numberOfChildren > 0 {
+                if !outline.isEmpty {
                     Section("目录") {
-                        ForEach(outlineEntries(outline), id: \.id) { entry in
+                        ForEach(outline, id: \.id) { entry in
                             Button { if let page = entry.page { pdfPage = page; goToPDFPage(page); mode = .original; showingBookmarks = false } } label: {
                                 Text(entry.title).padding(.leading, CGFloat(entry.level * 16)).frame(minHeight: 44, alignment: .leading)
                             }
@@ -248,7 +256,7 @@ struct ReaderView: View {
                         ForEach(document.pageTexts.indices, id: \.self) { page in
                             Button { pdfPage = page; mode = .original; showingBookmarks = false } label: {
                                 HStack(spacing: 12) {
-                                    if let pdfPageObject = pdfDocument?.page(at: page) { PDFPageThumbnail(page: pdfPageObject).frame(width: 52, height: 72) }
+                                    if let thumbnails { PDFPageThumbnail(provider: thumbnails, page: page).frame(width: 52, height: 72) }
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text("第 \(page + 1) 页").font(.subheadline.weight(.semibold))
                                         Text(document.pageTexts[page].prefix(48)).font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
@@ -282,7 +290,7 @@ struct ReaderView: View {
         }
     }
 
-    private struct OutlineEntry { let id = UUID(); let title: String; let page: Int?; let level: Int }
+    private struct OutlineEntry { let id: Int; let title: String; let page: Int?; let level: Int }
     private func outlineEntries(_ root: PDFOutline) -> [OutlineEntry] {
         var result: [OutlineEntry] = []
         func visit(_ node: PDFOutline, level: Int) {
@@ -291,7 +299,7 @@ struct ReaderView: View {
                 var pageIndex: Int?
                 let destination = child.destination ?? (child.action as? PDFActionGoTo)?.destination
                 if let page = destination?.page { pageIndex = pdfDocument?.index(for: page) }
-                result.append(OutlineEntry(title: child.label ?? "未命名", page: pageIndex, level: level))
+                result.append(OutlineEntry(id: result.count, title: child.label ?? "未命名", page: pageIndex, level: level))
                 visit(child, level: level + 1)
             }
         }
@@ -305,17 +313,28 @@ struct ReaderView: View {
         textProgress = document.position.progress
         pdfPage = document.position.pageIndex
         currentParagraph = document.position.paragraphIndex
+        let url = document.originalRelativePath == nil ? nil : try? await store.repository.originalURL(for: document.id)
+        originalURL = url
+        // The page index and the PDF file are independent, so prepare both at once.
+        async let opening = Task.detached(priority: .userInitiated) { () -> PDFDocumentBox in
+            PDFDocumentBox(document.kind == .pdf ? url.flatMap(PDFDocument.init(url:)) : nil)
+        }.value
         if isPDF {
             textIndex = await Task.detached(priority: .userInitiated) { PDFTextIndex(pageTexts: document.pageTexts) }.value
-            guard !Task.isCancelled else { return }
             pdfPage = min(max(pdfPage, 0), max(document.pageTexts.count - 1, 0))
             currentParagraph = document.position.paragraphIndex
             alignParagraphWithPage()
-        } else { textParagraphs = document.paragraphs }
-        if document.originalRelativePath != nil { originalURL = try? await store.repository.originalURL(for: document.id) }
-        if document.kind == .pdf, let url = try? await store.repository.originalURL(for: document.id) {
-            let box = await Task.detached(priority: .userInitiated) { PDFDocumentBox(PDFDocument(url: url)) }.value
-            guard !Task.isCancelled else { return }
+        } else {
+            let text = await Task.detached(priority: .userInitiated) { () -> ([String], [ReadingTextBlock]) in
+                let paragraphs = document.paragraphs
+                return (paragraphs, ReadingTextBlock.blocks(paragraphs: paragraphs, joinSoftLines: false))
+            }.value
+            textParagraphs = text.0; textBlocks = text.1
+        }
+        let box = await opening
+        guard !Task.isCancelled else { return }
+        if document.kind == .pdf, let url {
+            thumbnails = PDFThumbnailProvider(url: url)
             pdfDocument = box.document
             pdfOpenFailed = box.document == nil
             if !query.isEmpty { updatePDFMatches(query) }
@@ -377,6 +396,7 @@ struct ReaderView: View {
     private func removeBookmark(_ id: UUID) async { await store.perform { repository in try await repository.removeBookmark(documentID: documentID, bookmarkID: id) } }
     private func unlockPDF() {
         guard let pdfDocument, pdfDocument.unlock(withPassword: pdfPassword) else { pdfUnlockError = "密码不正确，请重试。"; showingPDFUnlock = true; return }
+        thumbnails?.unlock(with: pdfPassword)
         pdfPassword = ""; pdfUnlockError = nil; goToPDFPage(min(pdfPage, max(pdfDocument.pageCount - 1, 0)))
         if !query.isEmpty { updatePDFMatches(query) }
     }
@@ -387,8 +407,68 @@ private struct PDFDocumentBox: @unchecked Sendable {
     init(_ document: PDFDocument?) { self.document = document }
 }
 
-private struct PDFPageThumbnail: UIViewRepresentable {
-    let page: PDFPage
-    func makeUIView(context: Context) -> UIImageView { let view = UIImageView(); view.contentMode = .scaleAspectFit; view.backgroundColor = .secondarySystemBackground; return view }
-    func updateUIView(_ view: UIImageView, context: Context) { view.image = page.thumbnail(of: CGSize(width: 104, height: 144), for: .mediaBox) }
+/// Thumbnails are drawn on a background queue from a separate PDFDocument,
+/// so neither scrolling the page list nor the visible PDF waits for them.
+final class PDFThumbnailProvider: @unchecked Sendable {
+    private let url: URL
+    private let queue = DispatchQueue(label: "dev.aireader.pdf-thumbnails", qos: .utility)
+    private let cache = NSCache<NSNumber, UIImage>()
+    private let lock = NSLock()
+    private var password: String?
+    private var document: PDFDocument?
+
+    init(url: URL) {
+        self.url = url
+        cache.totalCostLimit = 16 * 1024 * 1024
+    }
+
+    /// Kept in memory only, for as long as the reader is open.
+    func unlock(with password: String) { lock.lock(); self.password = password; lock.unlock() }
+
+    func cached(_ page: Int) -> UIImage? { cache.object(forKey: page as NSNumber) }
+
+    func thumbnail(page: Int) async -> UIImage? {
+        if let image = cached(page) { return image }
+        let request = Request()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                queue.async { continuation.resume(returning: self.render(page, request)) }
+            }
+        } onCancel: { request.cancel() }
+    }
+
+    private func render(_ page: Int, _ request: Request) -> UIImage? {
+        if let image = cached(page) { return image }
+        // Rows that scrolled away should not delay the visible ones.
+        guard !request.isCancelled else { return nil }
+        if document == nil { document = PDFDocument(url: url) }
+        lock.lock(); let password = self.password; lock.unlock()
+        if let document, document.isLocked, let password { document.unlock(withPassword: password) }
+        guard let document, !document.isLocked, let source = document.page(at: page) else { return nil }
+        let image = autoreleasepool { source.thumbnail(of: CGSize(width: 104, height: 144), for: .mediaBox) }
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        cache.setObject(image, forKey: page as NSNumber, cost: Int(pixels) * 4)
+        return image
+    }
+
+    private final class Request: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    }
+}
+
+private struct PDFPageThumbnail: View {
+    let provider: PDFThumbnailProvider
+    let page: Int
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image = image ?? provider.cached(page) { Image(uiImage: image).resizable().scaledToFit() }
+            else { Color(.secondarySystemBackground) }
+        }
+        .task(id: page) { image = await provider.thumbnail(page: page) }
+    }
 }
