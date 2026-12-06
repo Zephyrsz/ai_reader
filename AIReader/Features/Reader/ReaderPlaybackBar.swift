@@ -14,7 +14,7 @@ struct ReaderPlaybackBar: View {
     var body: some View {
         let active = store.playback.documentID == document.id
         let canResume = active && (store.playback.isActive || store.playback.state == .paused)
-        let supported = document.language == "ja-JP" && !document.text.isEmpty && (startingParagraph != nil || canResume)
+        let supported = document.language == "zh-CN" && !document.text.isEmpty && (startingParagraph != nil || canResume)
         return VStack(spacing: 6) {
             HStack(spacing: 12) {
                 Menu {
@@ -50,7 +50,7 @@ struct ReaderPlaybackBar: View {
                 .accessibilityIdentifier("reader.voice")
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(supported ? (active ? store.playback.status : "日语 · 离线朗读") : (document.language == "ja-JP" ? "当前页之后没有可朗读文字" : "当前仅支持日语资料"))
+                    Text(supported ? (active ? store.playback.status : "中文 · 离线朗读") : (document.language == "zh-CN" ? "当前页之后没有可朗读文字" : "当前仅支持简体中文资料"))
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         .multilineTextAlignment(.trailing).lineLimit(2)
                         .accessibilityIdentifier("reader.speechStatus")

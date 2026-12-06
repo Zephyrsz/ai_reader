@@ -46,7 +46,7 @@ public struct StorageSettingsView: View {
                         catch { store.errorMessage = error.localizedDescription }
                     }
                 }.frame(minHeight: 44).disabled(isLoading).accessibilityIdentifier("storage.clearSpeechCache")
-                Text("缓存最多保留约 96 MB，可随时重新生成。随附模型和日语词典约 270 MB，不属于可清理缓存。")
+                Text("缓存最多保留约 96 MB，可随时重新生成。随附模型和中文发音词典约 137 MiB，随 App 一起保留。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
             }
             Section("危险操作") {

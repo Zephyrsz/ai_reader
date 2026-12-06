@@ -20,7 +20,7 @@ final class PDFOriginalViewTests: XCTestCase {
         var document = ReaderDocument(title: "PDF", text: "[第1页]\n" + raw, kind: .pdf)
         document.pageTexts = [raw]
         let index = PDFTextIndex(pageTexts: document.pageTexts)
-        let segments = JapaneseSpeechSegmenter.segments(document: document)
+        let segments = SpeechSegmenter.segments(document: document)
         XCTAssertEqual(segments.map(\.text), ["Repeat!", "A continuous sentence!", "Repeat!"])
         let first = try XCTUnwrap(PDFSpeechHighlight.selections(for: segments[0], in: pdf, index: index).first)
         let last = try XCTUnwrap(PDFSpeechHighlight.selections(for: segments[2], in: pdf, index: index).first)

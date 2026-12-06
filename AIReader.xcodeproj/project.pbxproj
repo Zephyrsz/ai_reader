@@ -8,10 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A00000000000000000000042 /* ReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000041 /* ReaderCore */; };
-		B00000000000000000000004 /* Vendor/voicevox_core.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* Vendor/voicevox_core.xcframework */; };
 		B00000000000000000000005 /* Vendor/voicevox_onnxruntime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Vendor/voicevox_onnxruntime.xcframework */; };
-		B00000000000000000000006 /* NativeAssets/Voicevox in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* NativeAssets/Voicevox */; };
-		B00000000000000000000007 /* Vendor/voicevox_core.xcframework in Embed Native TTS Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* Vendor/voicevox_core.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		B00000000000000000000006 /* NativeAssets/ESPnet in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* NativeAssets/ESPnet */; };
 		B00000000000000000000008 /* Vendor/voicevox_onnxruntime.xcframework in Embed Native TTS Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Vendor/voicevox_onnxruntime.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B00000000000000000000020 /* ReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000019 /* ReaderCore */; };
 /* End PBXBuildFile section */
@@ -32,7 +30,6 @@
 			dstPath = "";
 			dstSubfolder = Frameworks;
 			files = (
-				B00000000000000000000007 /* Vendor/voicevox_core.xcframework in Embed Native TTS Frameworks */,
 				B00000000000000000000008 /* Vendor/voicevox_onnxruntime.xcframework in Embed Native TTS Frameworks */,
 			);
 			name = "Embed Native TTS Frameworks";
@@ -42,9 +39,8 @@
 /* Begin PBXFileReference section */
 		A00000000000000000000011 /* AIReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AIReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000021 /* AIReaderUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AIReaderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B00000000000000000000001 /* Vendor/voicevox_core.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/voicevox_core.xcframework; sourceTree = "<group>"; };
 		B00000000000000000000002 /* Vendor/voicevox_onnxruntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/voicevox_onnxruntime.xcframework; sourceTree = "<group>"; };
-		B00000000000000000000003 /* NativeAssets/Voicevox */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NativeAssets/Voicevox; sourceTree = "<group>"; };
+		B00000000000000000000003 /* NativeAssets/ESPnet */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NativeAssets/ESPnet; sourceTree = "<group>"; };
 		B00000000000000000000012 /* AIReaderNativeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AIReaderNativeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -84,7 +80,6 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				A00000000000000000000042 /* ReaderCore in Frameworks */,
-				B00000000000000000000004 /* Vendor/voicevox_core.xcframework in Frameworks */,
 				B00000000000000000000005 /* Vendor/voicevox_onnxruntime.xcframework in Frameworks */,
 			);
 		};
@@ -107,9 +102,8 @@
 			children = (
 				A00000000000000000000005 /* AIReader */,
 				A00000000000000000000006 /* AIReaderUITests */,
-				B00000000000000000000001 /* Vendor/voicevox_core.xcframework */,
 				B00000000000000000000002 /* Vendor/voicevox_onnxruntime.xcframework */,
-				B00000000000000000000003 /* NativeAssets/Voicevox */,
+				B00000000000000000000003 /* NativeAssets/ESPnet */,
 				B00000000000000000000010 /* AIReaderNativeTests */,
 				A00000000000000000000004 /* Products */,
 			);
@@ -244,7 +238,7 @@
 		A00000000000000000000015 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
-				B00000000000000000000006 /* NativeAssets/Voicevox in Resources */,
+				B00000000000000000000006 /* NativeAssets/ESPnet in Resources */,
 			);
 		};
 		A00000000000000000000025 /* Resources */ = {
@@ -349,6 +343,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = P94WQ9J2ZC;
+                CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+                HEADER_SEARCH_PATHS = "$(SRCROOT)/Vendor/ESPnetORTHeaders";
+                SWIFT_OBJC_BRIDGING_HEADER = AIReader/Speech/ESPnetInference.h;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -382,6 +379,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = P94WQ9J2ZC;
+                CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+                HEADER_SEARCH_PATHS = "$(SRCROOT)/Vendor/ESPnetORTHeaders";
+                SWIFT_OBJC_BRIDGING_HEADER = AIReader/Speech/ESPnetInference.h;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;

@@ -12,7 +12,7 @@ public protocol SpeechRuntime: AnyObject, Sendable {
 /// All native calls and cache I/O run off the main thread. Invalidation is immediate;
 /// an active synchronous inference completes, then its stale output is discarded.
 public final class LocalSpeechService: TTSEngine, @unchecked Sendable {
-    public let supportedLanguages = ["ja-JP"]
+    public let supportedLanguages = ["zh-CN"]
     private let runtime: any SpeechRuntime
     private let queue = DispatchQueue(label: "dev.aireader.speech", qos: .userInitiated)
     private let state = SpeechQueueState()
@@ -29,7 +29,7 @@ public final class LocalSpeechService: TTSEngine, @unchecked Sendable {
     }
 
     public func synthesize(text: String, language: String, rate: Double) async throws -> URL {
-        try await synthesize(text: text, language: language, voice: .metan, rate: rate)
+        try await synthesize(text: text, language: language, voice: .cn0202, rate: rate)
     }
 
     public func synthesize(text: String, language: String, voice: SpeechVoice, rate: Double) async throws -> URL {

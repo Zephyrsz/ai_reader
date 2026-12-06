@@ -2,17 +2,12 @@ import Foundation
 
 public enum SpeechVoice: UInt32, Codable, CaseIterable, Identifiable, Sendable {
     case metan = 0, tsumugi = 8, himari = 14, whiteCUL = 24
+    case cn0202 = 100
+    public static let allCases: [Self] = [.cn0202]
     public var id: UInt32 { rawValue }
-    public var name: String {
-        switch self { case .metan: return "四国めたん"; case .tsumugi: return "春日部つむぎ"; case .himari: return "冥鳴ひまり"; case .whiteCUL: return "WhiteCUL" }
-    }
-    public var style: String {
-        switch self { case .metan: return "あまあま"; case .tsumugi, .himari: return "ノーマル"; case .whiteCUL: return "たのしい" }
-    }
-    public var modelFile: String {
-        switch self { case .metan, .tsumugi: return "0.vvm"; case .himari: return "1.vvm"; case .whiteCUL: return "8.vvm" }
-    }
-    public var credit: String { "VOICEVOX:\(name)" }
+    public var name: String { "cn0202 中文" }
+    public var style: String { "普通话" }
+    public var credit: String { "ESPnet · cn0202" }
 }
 
 public enum SpeechError: Error, LocalizedError, Equatable {
@@ -20,7 +15,7 @@ public enum SpeechError: Error, LocalizedError, Equatable {
     case resource(String), native(String)
     public var errorDescription: String? {
         switch self {
-        case .unsupportedLanguage: return "本机语音目前支持日语（ja-JP）。此资料仍可正常阅读。"
+        case .unsupportedLanguage: return "本机语音目前支持简体中文（zh-CN）。此资料仍可正常阅读。"
         case .invalidText: return "朗读文本为空、过长或包含不支持的控制字符。"
         case .invalidRate: return "语速必须在 0.5–2.0 倍之间。"
         case .busy: return "语音正在准备，请稍后重试。"
@@ -38,7 +33,7 @@ public struct SpeechRequest: Codable, Equatable, Sendable {
     public let voice: SpeechVoice
     public let rate: Double
     public init(text: String, language: String, voice: SpeechVoice, rate: Double) throws {
-        guard language == "ja-JP" else { throw SpeechError.unsupportedLanguage }
+        guard language == "zh-CN" else { throw SpeechError.unsupportedLanguage }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 500, !trimmed.contains("\0") else { throw SpeechError.invalidText }
         guard rate.isFinite, (0.5...2).contains(rate) else { throw SpeechError.invalidRate }
@@ -121,7 +116,7 @@ public struct SpeechSegment: Equatable, Sendable, Identifiable {
     public let chunkRanges: [SpeechTextRange]
 }
 
-public enum JapaneseSpeechSegmenter {
+public enum SpeechSegmenter {
     public static func segments(document: ReaderDocument, maximumCharacters: Int = 90) -> [SpeechSegment] {
         guard document.kind == .pdf, !document.pageTexts.isEmpty else {
             return segments(paragraphs: document.paragraphs, maximumCharacters: maximumCharacters)

@@ -27,7 +27,7 @@ public struct SpeechWAV: Sendable {
             } else if string(offset, 4) == "data" { audio = body..<(body + size) }
             offset = body + size + size % 2
         }
-        guard let rate, rate == 24_000, let audio, !audio.isEmpty, audio.count % 2 == 0 else { throw SpeechError.invalidAudio }
+        guard let rate, [22_050, 24_000].contains(rate), let audio, !audio.isEmpty, audio.count % 2 == 0 else { throw SpeechError.invalidAudio }
         var peak = 0
         for i in stride(from: audio.lowerBound, to: audio.upperBound, by: 2) {
             peak = max(peak, abs(Int(Int16(bitPattern: UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8))))

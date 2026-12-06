@@ -17,7 +17,7 @@ private struct ImportItem: Identifiable {
     var stage: ImportStage = .waiting
     var encoding: TextFileEncoding?
     var password = ""
-    var language = "ja-JP"
+    var language = "zh-CN"
     var folderID: UUID?
     var warning: String?
     var title: String { url.deletingPathExtension().lastPathComponent }
@@ -92,7 +92,7 @@ struct ImportFlowView: View {
                     Button("移除") { cancel(index) }.buttonStyle(.bordered)
                 }
             } else if item.stage == .waiting {
-                Picker("语言", selection: binding(index, \.language)) { Text("日本語").tag("ja-JP"); Text("简体中文").tag("zh-CN"); Text("English").tag("en-US") }.pickerStyle(.menu)
+                Picker("语言", selection: binding(index, \.language)) { Text("简体中文").tag("zh-CN"); Text("日本語").tag("ja-JP"); Text("English").tag("en-US") }.pickerStyle(.menu)
                 Picker("文件夹", selection: binding(index, \.folderID)) {
                     Text("未分类").tag(UUID?.none)
                     ForEach(store.snapshot.folders) { folder in Text(folder.name).tag(Optional(folder.id)) }

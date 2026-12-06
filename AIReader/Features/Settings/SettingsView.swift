@@ -25,7 +25,7 @@ public struct SettingsView: View {
                 .readerCard()
 
                 SettingsSection(title: "阅读与语音") {
-                    SettingsLink(icon: "waveform", title: "语音与语言", detail: "日本語 · 4 个音色") {
+                    SettingsLink(icon: "waveform", title: "语音与语言", detail: "中文 · cn0202") {
                         VoiceSettingsView().toolbar(.visible, for: .navigationBar)
                     }.accessibilityIdentifier("settings.voice")
                     SettingsLink(icon: "slider.horizontal.3", title: "默认语速", detail: String(format: "%.2f×", store.preferences.defaultRate)) {
@@ -60,7 +60,7 @@ public struct SettingsView: View {
                     }.accessibilityIdentifier("settings.about")
                 }
 
-                Text("资料保存在本机，本 App 不向服务器发送内容。日语朗读在本机离线完成。")
+                Text("资料保存在本机，本 App 不向服务器发送内容。中文朗读在本机离线完成。")
                     .font(.footnote)
                     .foregroundStyle(AppTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -82,11 +82,11 @@ private struct AboutView: View {
         List {
             Section("AI Reader") {
                 LabeledContent("版本", value: version)
-                Text("日语优先的本地文本与 PDF 阅读工具。资料管理和阅读不需要账户或服务器。")
+                Text("中文优先的本地文本与 PDF 阅读工具。资料管理和阅读不需要账户或服务器。")
             }
             Section("当前能力") {
-                Text("支持四个日语音色、试听、逐句朗读、后台音频和锁屏控制。其他语言暂不支持朗读。")
-                Text("语音由 VOICEVOX Core 与专用 ONNX Runtime 在本机生成。")
+                Text("支持 cn0202 中文音色、试听、逐句朗读、后台音频和锁屏控制。其他语言暂不支持朗读。")
+                Text("语音由 ESPnet cn0202 与 ONNX Runtime 在本机生成。")
             }
             Section("语音许可") {
                 NavigationLink("音色署名与开源许可") { SpeechNoticesView() }

@@ -15,7 +15,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     private(set) var segmentIndex = 0
     private(set) var segmentCount = 0
     private(set) var errorMessage: String?
-    private(set) var voice: SpeechVoice = .metan
+    private(set) var voice: SpeechVoice = .cn0202
     private(set) var rate = 1.0
     private(set) var highlightedSegmentIndex: Int?
     var onParagraph: ((UUID, Int) -> Void)?
@@ -29,7 +29,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     }
     var status: String {
         switch state {
-        case .idle: return "日语 · 离线朗读"
+        case .idle: return "中文 · 离线朗读"
         case .preparing: return "正在准备语音…"
         case .playing: return "正在朗读"
         case .paused: return "已暂停"
@@ -59,9 +59,9 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     }
 
     static func makeDefault() -> SpeechPlaybackCoordinator {
-        let resources = Bundle.main.bundleURL.appendingPathComponent("Voicevox", isDirectory: true)
+        let resources = Bundle.main.bundleURL.appendingPathComponent("ESPnet", isDirectory: true)
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Speech-v1", isDirectory: true)
-        return SpeechPlaybackCoordinator(service: LocalSpeechService(runtime: VoicevoxNativeRuntime(resourceDirectory: resources), cacheDirectory: cache))
+        return SpeechPlaybackCoordinator(service: LocalSpeechService(runtime: ESPnetNativeRuntime(resourceDirectory: resources), cacheDirectory: cache))
     }
 
     func toggle(document: ReaderDocument, paragraph: Int, voice: SpeechVoice, rate: Double) {
@@ -76,8 +76,8 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         stop()
         self.document = document; documentID = document.id; title = document.title
         self.voice = voice; self.rate = rate
-        guard document.language == "ja-JP" else { fail(SpeechError.unsupportedLanguage); return }
-        segments = JapaneseSpeechSegmenter.segments(document: document)
+        guard document.language == "zh-CN" else { fail(SpeechError.unsupportedLanguage); return }
+        segments = SpeechSegmenter.segments(document: document)
         segmentCount = segments.count
         guard !segments.isEmpty else { fail(SpeechError.invalidText); return }
         let index = segments.firstIndex { $0.chunkRanges.contains { $0.paragraphIndex >= paragraph } } ?? 0
@@ -85,7 +85,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
     }
 
     func preview(_ voice: SpeechVoice, rate: Double) {
-        let sample = ReaderDocument(title: "音色试听", text: "こんにちは。今日は日本語の本を読みましょう。", language: "ja-JP")
+        let sample = ReaderDocument(title: "音色试听", text: "你好，欢迎使用离线朗读。让我们一起读一段中文。", language: "zh-CN")
         start(document: sample, paragraph: 0, voice: voice, rate: rate)
         // Previews use this same service and player, but never write library progress.
         documentID = nil
@@ -190,7 +190,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
                     if let pending = self.takePrefetchedAudio(for: position) {
                         url = try await pending.value
                     } else {
-                        url = try await self.service.synthesize(text: segment.text, language: "ja-JP", voice: currentVoice, rate: currentRate)
+                        url = try await self.service.synthesize(text: segment.text, language: "zh-CN", voice: currentVoice, rate: currentRate)
                     }
                     try Task.checkCancellation()
                     guard self.session == token else { return }
@@ -280,7 +280,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: voice.credit,
-            MPMediaItemPropertyAlbumTitle: "日语 · 离线朗读",
+            MPMediaItemPropertyAlbumTitle: "中文 · 离线朗读",
             MPMediaItemPropertyPlaybackDuration: player?.duration ?? 0,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: player?.currentTime ?? 0,
             MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? 1.0 : 0.0
@@ -379,7 +379,7 @@ final class SpeechPlaybackCoordinator: NSObject, AVAudioPlayerDelegate {
                 let task = Task { [service] in
                     if let previousTask { _ = try await previousTask.value }
                     try Task.checkCancellation()
-                    return try await service.synthesize(text: text, language: "ja-JP", voice: voice, rate: rate)
+                    return try await service.synthesize(text: text, language: "zh-CN", voice: voice, rate: rate)
                 }
                 prefetchQueue.append(PrefetchedAudio(position: next, task: task))
                 positions.insert(next)

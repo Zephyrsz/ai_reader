@@ -8,8 +8,8 @@ public struct VoiceSettingsView: View {
     public var body: some View {
         List {
             Section {
-                Label("日本語 · 离线朗读", systemImage: "waveform")
-                Text("四个音色已随 App 安装，无需下载。首次准备或切换音色可能稍需等待。试听会替换当前朗读。")
+                Label("中文 · 离线朗读", systemImage: "waveform")
+                Text("cn0202 音色随 App 安装，首次朗读需要加载模型。试听会替换当前朗读。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
             }
             Section("音色") {
@@ -51,7 +51,7 @@ public struct VoiceSettingsView: View {
             }
             Section {
                 NavigationLink("音色署名与使用许可") { SpeechNoticesView() }
-                Text("生成语音的使用需要遵守各音色的使用条款；导出或公开使用语音时，请保留对应署名。")
+                Text("查看随应用提供的第三方组件许可。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
             }
         }
@@ -62,7 +62,7 @@ public struct VoiceSettingsView: View {
 
 struct SpeechNoticesView: View {
     private var notices: [URL] {
-        let root = Bundle.main.bundleURL.appendingPathComponent("Voicevox/notices")
+        let root = Bundle.main.bundleURL.appendingPathComponent("ESPnet/notices")
         return (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension != "json" && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }

@@ -47,7 +47,7 @@ public struct ReaderDocument: Codable, Identifiable, Equatable, Sendable {
     public var deletedAt: Date?
     public var playbackRate: Double?
     public var paragraphs: [String] { text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-    public init(id: UUID = UUID(), title: String, text: String, kind: DocumentKind = .text, language: String = "ja-JP", createdAt: Date = Date(), folderID: UUID? = nil) {
+    public init(id: UUID = UUID(), title: String, text: String, kind: DocumentKind = .text, language: String = "zh-CN", createdAt: Date = Date(), folderID: UUID? = nil) {
         self.id = id; self.title = title; self.text = text; self.kind = kind; self.language = language; self.createdAt = createdAt; self.modifiedAt = createdAt
         self.lastOpenedAt = nil; self.contentRevision = 1; self.isFavorite = false; self.folderID = folderID
         self.originalFilename = nil; self.originalRelativePath = nil; self.sourceFingerprint = nil; self.pageTexts = []; self.position = ReadingPosition(); self.bookmarks = []; self.deletedAt = nil; self.playbackRate = nil
@@ -71,7 +71,7 @@ public struct ReaderPreferences: Codable, Equatable, Sendable {
     public var lineSpacing: Double = 10
     public var defaultRate: Double = 1
     public var followSpeech: Bool = true
-    public var voice: SpeechVoice = .metan
+    public var voice: SpeechVoice = .cn0202
     public init() {}
     private enum CodingKeys: String, CodingKey { case appearance, fontSize, lineSpacing, defaultRate, followSpeech, voice }
     public init(from decoder: Decoder) throws {
@@ -81,7 +81,7 @@ public struct ReaderPreferences: Codable, Equatable, Sendable {
         lineSpacing = try values.decodeIfPresent(Double.self, forKey: .lineSpacing) ?? 10
         defaultRate = try values.decodeIfPresent(Double.self, forKey: .defaultRate) ?? 1
         followSpeech = try values.decodeIfPresent(Bool.self, forKey: .followSpeech) ?? true
-        voice = try values.decodeIfPresent(SpeechVoice.self, forKey: .voice) ?? .metan
+        voice = .cn0202
     }
 }
 
@@ -93,7 +93,7 @@ public struct EditorDraft: Codable, Identifiable, Equatable, Sendable {
     public var language: String
     public var folderID: UUID?
     public var updatedAt: Date
-    public init(id: UUID = UUID(), documentID: UUID? = nil, title: String = "", body: String = "", language: String = "ja-JP", folderID: UUID? = nil, updatedAt: Date = Date()) {
+    public init(id: UUID = UUID(), documentID: UUID? = nil, title: String = "", body: String = "", language: String = "zh-CN", folderID: UUID? = nil, updatedAt: Date = Date()) {
         self.id = id; self.documentID = documentID; self.title = title; self.body = body; self.language = language; self.folderID = folderID; self.updatedAt = updatedAt
     }
 }

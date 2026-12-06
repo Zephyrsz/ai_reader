@@ -19,7 +19,7 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         try renderer.writePDF(to: source) { context in
             for number in 1...2 {
                 context.beginPage()
-                let lines = number == 1 ? ["今日は長い文章を", "途中で区切らずに", "続けて読みます。", "次の文章も自然に読みます。"] : ["これは二ページ目の文章です。"]
+                let lines = number == 1 ? ["今天我们把原本换行的", "一段中文连在一起", "完整地朗读出来。", "然后自然地朗读下一句。"] : ["这是第二页的正文。"]
                 for (line, text) in lines.enumerated() {
                     (text as NSString).draw(at: CGPoint(x: 40, y: 80 + line * 42), withAttributes: [.font: UIFont.systemFont(ofSize: 24)])
                 }
@@ -38,7 +38,7 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         app.segmentedControls.buttons["文本"].tap()
         let text = app.textViews["reader.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
-        XCTAssertEqual(text.value as? String, "今日は長い文章を途中で区切らずに続けて読みます。")
+        XCTAssertEqual(text.value as? String, "今天我们把原本换行的一段中文连在一起完整地朗读出来。")
         play.tap()
         let status = app.staticTexts["reader.speechStatus"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在朗读"), object: status)
@@ -62,7 +62,11 @@ final class PDFWorkflowDiagnosticsTests: XCTestCase {
         let follow = app.switches["appearance.followSpeech"]
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
         if !follow.isHittable { app.swipeUp() }
-        if follow.value as? String == "1" { follow.tap() }
+        if follow.value as? String == "1" {
+            follow.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
+        let followingOff = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: follow)
+        XCTAssertEqual(XCTWaiter.wait(for: [followingOff], timeout: 5), .completed)
         app.buttons["appearance.done"].tap()
         app.buttons["reader.currentPosition"].tap()
         app.segmentedControls.buttons["文本"].tap()

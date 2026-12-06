@@ -57,7 +57,7 @@ public actor LibraryRepository {
     }
 
     @discardableResult
-    public func createText(title: String, body: String, folderID: UUID? = nil, language: String = "ja-JP") throws -> ReaderDocument {
+    public func createText(title: String, body: String, folderID: UUID? = nil, language: String = "zh-CN") throws -> ReaderDocument {
         try validateBody(body); try validateFolder(folderID)
         let document = ReaderDocument(title: Self.title(title, fallback: body), text: body, language: language, folderID: folderID)
         try commit(document)
@@ -86,7 +86,7 @@ public actor LibraryRepository {
     }
 
     @discardableResult
-    public func importDocument(sourceURL: URL, text: String, kind: DocumentKind, pageTexts: [String] = [], allowDuplicate: Bool = false, folderID: UUID? = nil, language: String = "ja-JP") throws -> ReaderDocument {
+    public func importDocument(sourceURL: URL, text: String, kind: DocumentKind, pageTexts: [String] = [], allowDuplicate: Bool = false, folderID: UUID? = nil, language: String = "zh-CN") throws -> ReaderDocument {
         try validateFolder(folderID)
         let ext = sourceURL.pathExtension.lowercased()
         guard (kind == .pdf && ext == "pdf") || (kind == .txt && ext == "txt") || (kind == .markdown && ext == "md") else { throw RepositoryError.unsupportedFile }

@@ -9,7 +9,7 @@ final class PlaybackTests: XCTestCase {
         defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
         XCTAssertNil(coordinator.highlightedSentence)
         XCTAssertTrue(coordinator.canChangeVoice)
-        coordinator.start(document: ReaderDocument(title: "Test", text: "同じ文。同じ文。\n次の段落。"), paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: ReaderDocument(title: "Test", text: "同じ文。同じ文。\n次の段落。"), paragraph: 0, voice: .cn0202, rate: 1)
         try await waitUntil { runtime.started }
         coordinator.pause()
         XCTAssertNil(coordinator.highlightedSentence)
@@ -36,7 +36,7 @@ final class PlaybackTests: XCTestCase {
     func testPauseWhilePreparingKeepsLateAudioPausedThenResumes() async throws {
         let (coordinator, runtime, root) = makeCoordinator()
         defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
-        coordinator.start(document: ReaderDocument(title: "Test", text: "日本語を読みます。"), paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: ReaderDocument(title: "Test", text: "日本語を読みます。"), paragraph: 0, voice: .cn0202, rate: 1)
         try await waitUntil { runtime.started }
         coordinator.pause()
         runtime.proceed.signal()
@@ -52,7 +52,7 @@ final class PlaybackTests: XCTestCase {
     func testPlaybackPrefetchesTwoSegmentsAndConsumesThemInOrder() async throws {
         let (coordinator, runtime, root) = makeCoordinator()
         defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
-        coordinator.start(document: ReaderDocument(title: "Test", text: "第一句。第二句。第三句。第四句。"), paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: ReaderDocument(title: "Test", text: "第一句。第二句。第三句。第四句。"), paragraph: 0, voice: .cn0202, rate: 1)
         try await waitUntil { runtime.started }
         runtime.proceed.signal()
         try await waitUntil { runtime.requests.count >= 3 && coordinator.state == .playing }
@@ -68,7 +68,7 @@ final class PlaybackTests: XCTestCase {
             let (coordinator, runtime, root) = makeCoordinator()
             defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
             var document = ReaderDocument(title: "Test", text: "日本語を読みます。")
-            coordinator.start(document: document, paragraph: 0, voice: .tsumugi, rate: 1)
+            coordinator.start(document: document, paragraph: 0, voice: .cn0202, rate: 1)
             try await waitUntil { runtime.started }
             document.contentRevision += 1
             coordinator.reconcile(documents: delete ? [] : [document], preferences: ReaderPreferences())
@@ -80,18 +80,18 @@ final class PlaybackTests: XCTestCase {
         }
     }
 
-    func testChangingVoiceAndRateReplacesRequestWithoutAutoplayWhenPaused() async throws {
+    func testChangingRateReplacesRequestWithoutAutoplayWhenPaused() async throws {
         let (coordinator, runtime, root) = makeCoordinator()
         defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
         let document = ReaderDocument(title: "Test", text: "日本語を読みます。")
-        coordinator.start(document: document, paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: document, paragraph: 0, voice: .cn0202, rate: 1)
         try await waitUntil { runtime.started }
         coordinator.pause()
-        var preferences = ReaderPreferences(); preferences.voice = .whiteCUL; preferences.defaultRate = 1.5
+        var preferences = ReaderPreferences(); preferences.defaultRate = 1.5
         coordinator.reconcile(documents: [document], preferences: preferences)
         runtime.proceed.signal()
         try await waitUntil { runtime.requests.count >= 2 }
-        XCTAssertEqual(runtime.requests.last?.voice, .whiteCUL)
+        XCTAssertEqual(runtime.requests.last?.voice, .cn0202)
         XCTAssertEqual(runtime.requests.last?.rate, 1.5)
         XCTAssertEqual(coordinator.state, .paused)
     }
@@ -101,7 +101,7 @@ final class PlaybackTests: XCTestCase {
         defer { coordinator.stop(); runtime.proceed.signal(); try? FileManager.default.removeItem(at: root) }
         var reported: [Int] = []
         coordinator.onParagraph = { _, paragraph in reported.append(paragraph) }
-        coordinator.start(document: ReaderDocument(title: "Test", text: "最初の文。次の文。\n次の段落。"), paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: ReaderDocument(title: "Test", text: "最初の文。次の文。\n次の段落。"), paragraph: 0, voice: .cn0202, rate: 1)
         runtime.proceed.signal()
         try await waitUntil { coordinator.segmentIndex == 1 }
         XCTAssertEqual(reported, [0], "Do not rewrite the entire document for each sentence in one paragraph")
@@ -113,7 +113,7 @@ final class PlaybackTests: XCTestCase {
     func testUnsupportedLanguageDoesNotEnterNativeRuntime() async throws {
         let (coordinator, runtime, root) = makeCoordinator()
         defer { coordinator.stop(); try? FileManager.default.removeItem(at: root) }
-        coordinator.start(document: ReaderDocument(title: "Test", text: "Hello", language: "en-US"), paragraph: 0, voice: .metan, rate: 1)
+        coordinator.start(document: ReaderDocument(title: "Test", text: "Hello", language: "en-US"), paragraph: 0, voice: .cn0202, rate: 1)
         XCTAssertEqual(coordinator.state, .failed)
         XCTAssertFalse(runtime.started)
     }
@@ -129,7 +129,7 @@ final class PlaybackTests: XCTestCase {
         coordinator.onParagraph = { _, paragraph in
             if let page = index.page(forParagraph: paragraph) { reportedPages.append(page) }
         }
-        coordinator.start(document: document, paragraph: try XCTUnwrap(index.firstBodyParagraph(on: 1)), voice: .metan, rate: 1)
+        coordinator.start(document: document, paragraph: try XCTUnwrap(index.firstBodyParagraph(on: 1)), voice: .cn0202, rate: 1)
         try await waitUntil { runtime.started }
         XCTAssertEqual(runtime.requests.first?.text, "選んだページ。")
         XCTAssertEqual(coordinator.paragraphIndex, 3)

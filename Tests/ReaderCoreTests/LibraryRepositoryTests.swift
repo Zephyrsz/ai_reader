@@ -17,7 +17,7 @@ final class LibraryRepositoryTests: XCTestCase {
         let snapshot = await reopened.snapshot()
         XCTAssertEqual(snapshot.documents.count, 1)
         XCTAssertEqual(snapshot.documents.first?.text, "おはようございます。\n京都の朝です。")
-        XCTAssertEqual(snapshot.documents.first?.language, "ja-JP")
+        XCTAssertEqual(snapshot.documents.first?.language, "zh-CN")
     }
 
     func testWhitespaceOnlyTextIsRejectedWithoutCreatingDocument() async throws {

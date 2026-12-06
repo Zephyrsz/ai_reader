@@ -14,9 +14,9 @@ final class AIReaderUITests: XCTestCase {
     }
 
     func testNativeReadingPauseSkipBackgroundAndEditCancellation() throws {
-        createText(title: "オフライン朗読", body: "京都の朝は静かです。今日は日本語の本を読みます。ゆっくりと散歩しましょう。\n次の段落も続けて読みましょう。")
+        createText(title: "离线中文朗读", body: "今天我们阅读中文书籍。清晨的公园十分安静。我们沿着小路慢慢散步。\n接下来继续阅读下一段。")
         app.tabBars.buttons["文件库"].tap()
-        app.buttons.containing(.staticText, identifier: "オフライン朗読").firstMatch.tap()
+        app.buttons.containing(.staticText, identifier: "离线中文朗读").firstMatch.tap()
         let play = app.buttons["reader.play"]
         let voice = app.buttons["reader.voice"]
         XCTAssertTrue(voice.waitForExistence(timeout: 5))
@@ -27,16 +27,11 @@ final class AIReaderUITests: XCTestCase {
         expectation(for: playing, evaluatedWith: status)
         waitForExpectations(timeout: 90)
         XCTAssertFalse(voice.isEnabled)
-        attach("原生日语朗读")
+        attach("原生中文朗读")
         play.tap()
         XCTAssertTrue(status.label.hasPrefix("已暂停"))
         XCTAssertTrue(voice.isEnabled)
-        voice.tap()
-        app.buttons["reader.voice.24"].tap()
-        expectation(for: NSPredicate(format: "value == %@", "WhiteCUL"), evaluatedWith: voice)
-        waitForExpectations(timeout: 5)
-        XCTAssertTrue(status.label.hasPrefix("已暂停"))
-        attach("逐句高亮与暂停切换音色")
+        attach("暂停保留逐句高亮")
         play.tap()
         app.buttons["reader.next"].tap()
         app.buttons["reader.back"].tap()
@@ -46,19 +41,19 @@ final class AIReaderUITests: XCTestCase {
         XCTAssertTrue(app.buttons["miniplayer.stop"].waitForExistence(timeout: 5))
         app.buttons["miniplayer.stop"].tap()
         XCTAssertFalse(app.buttons["miniplayer.stop"].exists)
-        app.buttons.containing(.staticText, identifier: "オフライン朗読").firstMatch.tap()
+        app.buttons.containing(.staticText, identifier: "离线中文朗读").firstMatch.tap()
         XCTAssertTrue(voice.isEnabled)
-        XCTAssertEqual(voice.value as? String, "WhiteCUL")
+        XCTAssertEqual(voice.value as? String, "cn0202 中文")
         app.buttons["更多操作"].tap(); app.buttons["编辑文本"].tap()
         XCTAssertTrue(app.textViews["editorBody"].waitForExistence(timeout: 5))
         app.buttons["editor.cancel"].tap()
         XCTAssertFalse(app.buttons["reader.stop"].exists)
     }
 
-    func testFourNativeVoicePreviewsAndSelectionPersist() throws {
+    func testChineseVoicePreviewAndSelectionPersist() throws {
         app.tabBars.buttons["设置"].tap()
         app.buttons["settings.voice"].tap()
-        for id in [0, 8, 14, 24] {
+        for id in [100] {
             let select = app.buttons["voice.select.\(id)"]
             if !select.isHittable { app.swipeUp() }
             XCTAssertTrue(select.waitForExistence(timeout: 5)); select.tap()
@@ -74,7 +69,7 @@ final class AIReaderUITests: XCTestCase {
         }
         app.terminate(); app.launch()
         app.tabBars.buttons["设置"].tap(); app.buttons["settings.voice"].tap()
-        let selected = app.buttons["voice.select.24"]
+        let selected = app.buttons["voice.select.100"]
         if !selected.isHittable { app.swipeUp() }
         XCTAssertTrue(selected.waitForExistence(timeout: 5))
         XCTAssertEqual(selected.value as? String, "已选择")

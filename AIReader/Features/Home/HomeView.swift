@@ -30,7 +30,7 @@ struct HomeView: View {
                 }
                 VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
                     Text("让文字，慢慢说。").font(.largeTitle.bold()).foregroundStyle(AppTheme.text).minimumScaleFactor(0.8)
-                    Text("从一段日语，开始今天的阅读。").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                    Text("从一段中文，开始今天的阅读。").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                 }
                 VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                     Text("继续阅读").font(.title3.weight(.semibold)).foregroundStyle(AppTheme.text)
@@ -45,7 +45,7 @@ struct HomeView: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("home.continueReading")
                     } else {
                         VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
-                            Label("从第一段日语开始", systemImage: "book.closed").font(.headline).foregroundStyle(AppTheme.text)
+                            Label("从第一段中文开始", systemImage: "book.closed").font(.headline).foregroundStyle(AppTheme.text)
                             Text("创建一份文本，或导入设备中的 PDF、TXT 和 MD 文件。资料只保存在本机。").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                             HStack {
                                 Button { store.newText() } label: { Label("新建文本", systemImage: "square.and.pencil") }.buttonStyle(.borderedProminent).tint(AppTheme.primaryButton)
@@ -72,7 +72,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                Text("内容保存在本机，不会发送到服务器。日语语音在本机离线生成。")
+                Text("内容保存在本机，不会发送到服务器。中文语音在本机离线生成。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity, alignment: .center).padding(.vertical, AppTheme.Spacing.xs)
             }.padding(.horizontal, 20).padding(.top, AppTheme.Spacing.md).padding(.bottom, 28)
         }
